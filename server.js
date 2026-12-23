@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const https = require('https');
 const PORT = process.env.PORT || 3000;
 const DATA = path.join(__dirname, 'data.json');
-let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'lp888', settings: { googleLogin: true, register: true, emailCode: true, maintenance: false, siteName: '飞聊' } };
+let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'lp888', settings: { googleLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA, 'utf8'))); } catch (e) {}
 if (!db.rooms || !db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
 if (!db.media) db.media = {};
@@ -16,7 +16,7 @@ if (!db.users) db.users = {};
 if (!db.accounts) db.accounts = {};
 if (!db.sessions) db.sessions = {};
 if (!db.settings || typeof db.settings !== 'object') db.settings = {};
-['googleLogin','register','emailCode'].forEach(k=>{ if (typeof db.settings[k] !== 'boolean') db.settings[k] = true; });
+['googleLogin','register','emailCode','captcha'].forEach(k=>{ if (typeof db.settings[k] !== 'boolean') db.settings[k] = true; });
 if (typeof db.settings.maintenance !== 'boolean') db.settings.maintenance = false;
 if (!db.settings.siteName) db.settings.siteName = '飞聊';
 db.messages.forEach(m => { if (!m.room) m.room = 'hall'; if (!m.type) m.type = 'text'; });
@@ -35,6 +35,55 @@ function verifyEmailCode(email, code) { const rec = emailCodes[email];
   const ok = crypto.createHash('sha256').update(email + ':' + String(code || '')).digest('hex') === rec.hash;
   if (ok) delete emailCodes[email];
   return ok; }
+// 防人机图形验证码（自建 SVG，不依赖谷歌 reCAPTCHA）+ IP 限频
+const captchas = {}; // id -> {hash, exp}
+const rateBuckets = {}; // key -> [ts]
+const loginFails = {}; // ip|账号 -> {count, exp}
+function captchaOn() { return db.settings.captcha !== false; }
+function ipOf(req) { const f = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return f || (req.socket && req.socket.remoteAddress) || 'unknown'; }
+function rateLimit(key, max, windowMs) { const now = Date.now();
+  const arr = (rateBuckets[key] || []).filter(t => now - t < windowMs);
+  if (arr.length >= max) { rateBuckets[key] = arr; return false; }
+  arr.push(now); rateBuckets[key] = arr; return true; }
+function makeCaptcha() {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let answer = '';
+  for (let i = 0; i < 4; i++) answer += chars[crypto.randomInt(chars.length)];
+  const id = crypto.randomBytes(16).toString('hex');
+  const now = Date.now();
+  Object.keys(captchas).forEach(k => { if (captchas[k].exp < now) delete captchas[k]; });
+  captchas[id] = { hash: crypto.createHash('sha256').update(id + ':' + answer.toLowerCase()).digest('hex'),
+    exp: now + 5 * 60 * 1000 };
+  const colors = ['#07a050', '#576b95', '#c0392b', '#7d3c98', '#b9770e', '#117a65'];
+  let svg = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="44" viewBox="0 0 120 44">' +
+    '<rect width="120" height="44" fill="#f2f7f4"/>';
+  for (let i = 0; i < 5; i++)
+    svg += '<line x1="' + crypto.randomInt(120) + '" y1="' + crypto.randomInt(44) +
+      '" x2="' + crypto.randomInt(120) + '" y2="' + crypto.randomInt(44) +
+      '" stroke="' + colors[crypto.randomInt(colors.length)] + '" stroke-width="1" opacity="0.45"/>';
+  for (let i = 0; i < 40; i++)
+    svg += '<circle cx="' + crypto.randomInt(120) + '" cy="' + crypto.randomInt(44) +
+      '" r="' + (1 + crypto.randomInt(2)) + '" fill="' + colors[crypto.randomInt(colors.length)] + '" opacity="0.5"/>';
+  for (let i = 0; i < 4; i++) {
+    const x = 16 + i * 27 + crypto.randomInt(5), y = 30 + crypto.randomInt(7) - 3;
+    const rot = crypto.randomInt(51) - 25;
+    svg += '<text x="' + x + '" y="' + y + '" font-family="monospace" font-size="28" font-weight="bold" fill="' +
+      colors[crypto.randomInt(colors.length)] + '" transform="rotate(' + rot + ' ' + x + ' ' + y + ')">' +
+      answer[i] + '</text>';
+  }
+  svg += '</svg>';
+  return { id, answer, image: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg) };
+}
+function verifyCaptcha(d) { if (!captchaOn()) return true;
+  const id = String((d && d.captchaId) || ''), val = String((d && d.captcha) || '').trim().toLowerCase();
+  const rec = captchas[id]; delete captchas[id]; // 一次性，用后失效
+  if (!rec || Date.now() > rec.exp || !val) return false;
+  return crypto.createHash('sha256').update(id + ':' + val).digest('hex') === rec.hash; }
+function loginFailCount(key) { const r = loginFails[key];
+  if (!r || Date.now() > r.exp) { delete loginFails[key]; return 0; } return r.count; }
+function noteLoginFail(key) { const c = loginFailCount(key) + 1;
+  loginFails[key] = { count: c, exp: Date.now() + 30 * 60 * 1000 }; return c; }
 function pushSignal(to, ev) { if (!signals[to]) signals[to] = []; signals[to].push(ev); if (signals[to].length > 100) signals[to].splice(0, signals[to].length - 100); }
 
 const HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -505,6 +554,9 @@ font-size:16.5px;font-weight:600;box-shadow:none;letter-spacing:2px}
 #authSubmit:active{background:#06ad56;transform:none;filter:none}
 #authBox .auth-divider{display:flex;align-items:center;gap:12px;margin:34px 0 18px;color:#b2b2b2;font-size:12px}
 #authBox .auth-divider::before,#authBox .auth-divider::after{content:"";flex:1;height:1px;background:#ededed}
+#authBox .auth-captcha-row{display:flex;align-items:stretch;gap:10px}
+#authBox .auth-captcha-row input{flex:1;min-width:0}
+#authBox #captchaImg{flex:none;width:110px;height:44px;border:1px solid #e5e5e5;border-radius:4px;cursor:pointer;background:#f2f7f4}
 #authBox .auth-google{width:100%;min-height:44px;padding:11px 12px;background:#fff;color:#3c4043;border:1px solid #dadce0;border-radius:4px;
 font-family:Roboto,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-size:15px;font-weight:500;letter-spacing:.25px;
 box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
@@ -600,6 +652,9 @@ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 <div class="auth-code-row" id="authCodeRow">
 <input type="text" id="authCode" placeholder="邮箱验证码（邮箱注册必填）" maxlength="6" inputmode="numeric">
 <button class="auth-code-btn" onclick="sendEmailCode()">获取验证码</button></div>
+<div class="auth-captcha-row" id="captchaRow">
+<input type="text" id="captchaInput" placeholder="图形验证码（点图刷新）" maxlength="4" autocomplete="off">
+<img id="captchaImg" alt="图形验证码" title="点击刷新" onclick="refreshCaptcha()"></div>
 <button id="authSubmit" onclick="submitAuth()">登录</button>
 <div class="auth-divider" id="authDivider">其他登录方式</div>
 <button class="auth-google" id="googleBtn" onclick="googleLogin()"><svg width="19" height="19" viewBox="0 0 48 48" aria-hidden="true" style="vertical-align:-3px;margin-right:10px"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>使用 Google 账号登录</button>
@@ -672,6 +727,13 @@ const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 function closeModal(id){document.getElementById(id).style.display='none'}
 function openModal(id){document.getElementById(id).style.display='flex'}
 let authTab='login';
+let captchaId='',captchaEnabled=true;
+async function refreshCaptcha(){if(!captchaEnabled)return;
+try{const r=await fetch('/api/captcha');const d=await r.json();
+if(d.id){captchaId=d.id;document.getElementById('captchaImg').src=d.image;
+document.getElementById('captchaInput').value=''}}catch(e){}}
+function addCaptcha(body){body.captchaId=captchaId;
+body.captcha=document.getElementById('captchaInput').value.trim();return body}
 function authMode(m){authTab=m;
 document.getElementById('authNick').style.display=m==='register'?'block':'none';
 document.getElementById('authSubmit').textContent=m==='register'?'注册并进入':'登录';
@@ -687,19 +749,19 @@ const u=document.getElementById('authUser').value.trim().toLowerCase();
 const pw=document.getElementById('authPass').value;
 const body={username:u,password:pw};
 if(authTab==='register')body.nick=document.getElementById('authNick').value.trim();
-const code=document.getElementById('authCode').value.trim();if(code)body.code=code;
+const code=document.getElementById('authCode').value.trim();if(code)body.code=code;addCaptcha(body);
 try{const r=await fetch(authTab==='register'?'/api/register':'/api/login',{method:'POST',
 headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 const d=await r.json().catch(()=>({}));
-if(!r.ok)return alert(d.error||'失败，请重试');
+if(!r.ok){alert(d.error||'失败，请重试');refreshCaptcha();return}
 token=d.token;localStorage.setItem('feiliaoToken',token);setUser(d.user)}
 catch(e){alert('网络连接失败，请检查网络后重试')}}
 async function sendEmailCode(){const email=document.getElementById('authUser').value.trim();
 if(email.indexOf('@')<0)return alert('先在上面填邮箱，再点获取验证码');
 try{const r=await fetch('/api/email/code',{method:'POST',headers:{'Content-Type':'application/json'},
-body:JSON.stringify({email})});
+body:JSON.stringify(addCaptcha({email}))});
 const d=await r.json().catch(()=>({}));
-alert(r.ok?'验证码已发送到邮箱，10分钟内有效':(d.error||'发送失败'))}
+alert(r.ok?'验证码已发送到邮箱，10分钟内有效':(d.error||'发送失败'));refreshCaptcha()}
 catch(e){alert('网络连接失败，请检查网络后重试')}}
 let siteCfg={};
 async function loadAuthConfig(){try{const r=await fetch('/api/config');const d=await r.json();siteCfg=d;
@@ -711,6 +773,9 @@ if(view!=='chat'&&view!=='moments')document.getElementById('headerTitle').textCo
 const regOff=d.register===false;
 document.getElementById('authTabRegister').style.display=regOff?'none':'';
 if(regOff&&authTab==='register')authMode('login');
+captchaEnabled=d.captcha!==false;
+document.getElementById('captchaRow').style.display=captchaEnabled?'':'none';
+if(captchaEnabled&&!captchaId)refreshCaptcha();
 const codeOff=d.emailCode===false;
 document.getElementById('authCodeRow').style.display=codeOff?'none':'';
 document.getElementById('authNote').textContent=codeOff?'邮箱/手机号+密码登录注册。没账号？点上面「注册」。':
@@ -1222,6 +1287,7 @@ box.innerHTML='<div class="adm-box"><h3>系统设置</h3>'+
 admSwitch('googleLogin',st.googleLogin,'谷歌登录','关闭后登录页隐藏谷歌按钮')+
 admSwitch('register',st.register,'开放注册','关闭后不能注册新账号（谷歌新用户也不行）')+
 admSwitch('emailCode',st.emailCode,'邮箱验证码','关闭后邮箱改用密码注册登录，不发验证码')+
+admSwitch('captcha',st.captcha,'防人机验证码','关闭后注册/发邮箱验证码不再需要图形验证码')+
 admSwitch('maintenance',st.maintenance,'维护模式','打开后普通用户看到维护提示，管理员可从入口进入后台')+
 '</div><div class="adm-box"><h3>站点名称</h3>'+
 '<input class="adm-search" id="siteNameInp" value="'+esc(st.siteName)+'" maxlength="20">'+
@@ -1365,7 +1431,7 @@ function publicAccount(acc) { return { username: acc.username, email: acc.email 
 
 function adminSettings() { const st = db.settings;
   return { googleLogin: st.googleLogin !== false, register: st.register !== false,
-    emailCode: st.emailCode !== false, maintenance: st.maintenance === true,
+    emailCode: st.emailCode !== false, captcha: st.captcha !== false, maintenance: st.maintenance === true,
     siteName: st.siteName || '飞聊' }; }
 function roomNameOf(id) { const r = db.rooms.find(x => x.id === id);
   return r ? (r.type === 'dm' ? '私聊·' + r.name : r.name) : id; }
@@ -1414,13 +1480,24 @@ http.createServer((req, res) => {
     const st = adminSettings();
     return json(res, 200, { google: configured && st.googleLogin && !st.maintenance,
       googleEnabled: st.googleLogin, googleConfigured: configured,
-      register: st.register, emailCode: st.emailCode,
+      register: st.register, emailCode: st.emailCode, captcha: st.captcha,
       maintenance: st.maintenance, siteName: st.siteName }); }
+  if (url === '/api/captcha' && req.method === 'GET') {
+    if (!captchaOn()) return json(res, 200, { ok: true, enabled: false });
+    if (!rateLimit('captcha|' + ipOf(req), 120, 60 * 1000))
+      return json(res, 429, { error: '刷新太频繁了，稍后再试' });
+    const c = makeCaptcha();
+    const out = { ok: true, enabled: true, id: c.id, image: c.image };
+    if (process.env.FEILIAO_CAPTCHA_TEST === '1') out.testAnswer = c.answer; // 仅本地测试，生产不要设置
+    return json(res, 200, out); }
   if (url === '/api/email/code' && req.method === 'POST') return body(req, d => {
     if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
     if (db.settings.emailCode === false) return json(res, 403, { error: '邮箱验证码已关闭，请用密码登录注册' });
     const email = String(d.email || d.identifier || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json(res, 400, { error: '邮箱格式不对' });
+    if (!rateLimit('emailcode|' + ipOf(req), 15, 10 * 60 * 1000))
+      return json(res, 429, { error: '请求太频繁了，稍后再试' });
+    if (!verifyCaptcha(d)) return json(res, 400, { error: '图形验证码不对或已过期，请刷新后重填' });
     const now = Date.now(), prev = emailCodes[email];
     if (prev && now - prev.lastSent < 60 * 1000) return json(res, 429, { error: '发得太频繁了，1分钟后再试' });
     if (!process.env.RESEND_API_KEY && process.env.FEILIAO_EMAIL_CODE_TEST !== '1')
@@ -1446,6 +1523,9 @@ http.createServer((req, res) => {
   if (url === '/api/register' && req.method === 'POST') return body(req, d => {
     if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
     if (db.settings.register === false) return json(res, 403, { error: '注册已关闭，请联系管理员' });
+    if (!rateLimit('register|' + ipOf(req), 30, 60 * 60 * 1000))
+      return json(res, 429, { error: '注册太频繁了，稍后再试' });
+    if (!verifyCaptcha(d)) return json(res, 400, { error: '图形验证码不对或已过期，请刷新后重填' });
     const id = classifyId(d.username || d.identifier || d.email || d.phone);
     const password = String(d.password || '');
     const nick = String(d.nick || '').trim().slice(0, 20);
@@ -1472,12 +1552,18 @@ http.createServer((req, res) => {
     if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
     const id = classifyId(d.username || d.identifier || d.email || d.phone);
     const acc = id && findAccount(id);
+    const failKey = ipOf(req) + '|' + String(d.username || d.identifier || d.email || d.phone || '').trim().toLowerCase();
+    if (captchaOn() && loginFailCount(failKey) >= 3 && !verifyCaptcha(d))
+      return json(res, 400, { error: '登录失败次数较多，请先输入图形验证码', captchaRequired: true });
     if (d.code) { if (db.settings.emailCode === false) return json(res, 403, { error: '邮箱验证码已关闭，请用密码登录' });
-      if (!acc || id.kind !== 'email' || !verifyEmailCode(id.value, d.code))
-        return json(res, 401, { error: '验证码不对或已过期' }); }
-    else if (!acc || !acc.hash || hashPw(String(d.password || ''), acc.salt) !== acc.hash)
-      return json(res, 401, { error: '账号或密码不对' });
+      if (!acc || id.kind !== 'email' || !verifyEmailCode(id.value, d.code)) {
+        const c = noteLoginFail(failKey);
+        return json(res, 401, { error: '验证码不对或已过期', captchaRequired: captchaOn() && c >= 3 }); } }
+    else if (!acc || !acc.hash || hashPw(String(d.password || ''), acc.salt) !== acc.hash) {
+      const c = noteLoginFail(failKey);
+      return json(res, 401, { error: '账号或密码不对', captchaRequired: captchaOn() && c >= 3 }); }
     if (acc.banned) return json(res, 403, { error: '账号已被封禁' });
+    delete loginFails[failKey];
     const token = makeToken(acc.username);
     json(res, 200, { ok: true, token, user: publicAccount(acc) });
   });
@@ -1739,7 +1825,7 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
       if (!db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
       if (!db.media) db.media = {}; if (!db.moments) db.moments = [];
       if (!db.users) db.users = {}; if (!db.settings) db.settings = {};
-      ['googleLogin','register','emailCode'].forEach(k => { if (typeof db.settings[k] !== 'boolean') db.settings[k] = true; });
+      ['googleLogin','register','emailCode','captcha'].forEach(k => { if (typeof db.settings[k] !== 'boolean') db.settings[k] = true; });
       if (typeof db.settings.maintenance !== 'boolean') db.settings.maintenance = false;
       if (!db.settings.siteName) db.settings.siteName = '飞聊';
       save(); return json(res, 200, { ok: true }); }
@@ -1752,7 +1838,7 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     else if (action === 'setPassword' && d.newPassword) db.adminPassword = String(d.newPassword);
     else if (action === 'setGoogleLogin') db.settings.googleLogin = d.enabled !== false;
     else if (action === 'setSettings') {
-      if (['googleLogin','register','emailCode','maintenance'].includes(d.key))
+      if (['googleLogin','register','emailCode','captcha','maintenance'].includes(d.key))
         db.settings[d.key] = d.value === true;
       else if (d.key === 'siteName') db.settings.siteName = String(d.value || '飞聊').trim().slice(0, 20) || '飞聊';
       else return json(res, 400, { error: '未知设置项' }); }
