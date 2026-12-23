@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const https = require('https');
 const PORT = process.env.PORT || 3000;
 const DATA = path.join(__dirname, 'data.json');
-let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'lp888' };
+let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'lp888', settings: { googleLogin: true } };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA, 'utf8'))); } catch (e) {}
 if (!db.rooms || !db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
 if (!db.media) db.media = {};
@@ -15,6 +15,8 @@ if (!db.moments) db.moments = [];
 if (!db.users) db.users = {};
 if (!db.accounts) db.accounts = {};
 if (!db.sessions) db.sessions = {};
+if (!db.settings || typeof db.settings !== 'object') db.settings = {};
+if (typeof db.settings.googleLogin !== 'boolean') db.settings.googleLogin = true;
 db.messages.forEach(m => { if (!m.room) m.room = 'hall'; if (!m.type) m.type = 'text'; });
 if (!db.messages.length) db.messages.push({ id: 1, nick: '豆包', text: '欢迎来到飞聊，在这里随便聊。', type: 'text', room: 'hall', ts: Date.now() });
 function save() { try { fs.writeFileSync(DATA, JSON.stringify(db)); } catch (e) {} }
@@ -457,6 +459,10 @@ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 #authBox .auth-google:hover{background:#f8f9fa;box-shadow:0 1px 2px rgba(60,64,67,.18)}
 #authBox .auth-google:active{background:#f1f3f4;transform:none}
 #authBox .auth-note{color:#b2b2b2;font-size:12px;line-height:1.7;margin:22px 0 0;text-align:left}
+#authBox .auth-agree{display:none;align-items:flex-start;gap:8px;color:#888;font-size:12px;line-height:1.6;margin:16px 0 0;text-align:left}
+#authBox .auth-agree input{width:auto;margin-top:2px;accent-color:#07c160}
+#authBox .auth-policy{color:#b2b2b2;font-size:12px;margin:18px 0 0;text-align:center}
+#authBox .auth-agree a,#authBox .auth-policy a{color:#576b95;text-decoration:none}
 @media (max-width:480px){#authBox .card{padding:48px 26px 34px}}
 </style></head><body>
 <header><div class="hrow">
@@ -543,9 +549,11 @@ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 <input type="text" id="authCode" placeholder="邮箱验证码（邮箱注册必填）" maxlength="6" inputmode="numeric">
 <button class="auth-code-btn" onclick="sendEmailCode()">获取验证码</button></div>
 <button id="authSubmit" onclick="submitAuth()">登录</button>
-<div class="auth-divider">其他登录方式</div>
-<button class="auth-google" onclick="googleLogin()"><svg width="19" height="19" viewBox="0 0 48 48" aria-hidden="true" style="vertical-align:-3px;margin-right:10px"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>使用 Google 账号登录</button>
+<div class="auth-divider" id="authDivider">其他登录方式</div>
+<button class="auth-google" id="googleBtn" onclick="googleLogin()"><svg width="19" height="19" viewBox="0 0 48 48" aria-hidden="true" style="vertical-align:-3px;margin-right:10px"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>使用 Google 账号登录</button>
 <p class="auth-note">邮箱注册需验证码（登录可用密码或验证码）；手机号为手机号+密码，不发短信验证码。没账号？点上面「注册」。</p>
+<label class="auth-agree" id="authAgree"><input type="checkbox" id="agreeCheck"><span>注册即表示同意<a href="/terms" target="_blank">《服务条款》</a>和<a href="/privacy" target="_blank">《隐私政策》</a></span></label>
+<p class="auth-policy"><a href="/privacy" target="_blank">隐私政策</a> · <a href="/terms" target="_blank">服务条款</a></p>
 </div></div>
 
 <div class="modal" id="profileBox"><div class="card"><h3>个人资料</h3>
@@ -593,7 +601,7 @@ let pinned={};try{pinned=JSON.parse(localStorage.getItem('pinned')||'{}')}catch(
 let muted={};try{muted=JSON.parse(localStorage.getItem('muted')||'{}')}catch(e){}
 let favorites=[];try{favorites=JSON.parse(localStorage.getItem('favorites')||'[]')}catch(e){}
 let readTs={};try{readTs=JSON.parse(localStorage.getItem('readTs')||'{}')}catch(e){}
-applyBg();initAuth();
+applyBg();initAuth();loadAuthConfig();
 const COLORS=['#07c160','#fa9d3b','#10aeff','#f26d6d','#9b7ede','#e0a100'];
 const color=n=>COLORS[[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%COLORS.length];
 const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -605,11 +613,13 @@ document.getElementById('authNick').style.display=m==='register'?'block':'none';
 document.getElementById('authSubmit').textContent=m==='register'?'注册并进入':'登录';
 document.getElementById('authHint').textContent=m==='register'?'建个账号，资料跟着账号走':'登录后开始聊天';
 document.getElementById('authTabLogin').className=m==='login'?'':'ghost';
-document.getElementById('authTabRegister').className=m==='register'?'':'ghost'}
+document.getElementById('authTabRegister').className=m==='register'?'':'ghost';
+document.getElementById('authAgree').style.display=m==='register'?'flex':'none'}
 function setUser(u){username=u.username;nick=u.nick;avatar=u.avatar||'';
 localStorage.setItem('nick',nick);localStorage.setItem('avatar',avatar);
 closeModal('authBox');renderMe();renderHeaderSub();load()}
-async function submitAuth(){const u=document.getElementById('authUser').value.trim().toLowerCase();
+async function submitAuth(){if(authTab==='register'&&!document.getElementById('agreeCheck').checked)return alert('请先阅读并同意《服务条款》和《隐私政策》');
+const u=document.getElementById('authUser').value.trim().toLowerCase();
 const pw=document.getElementById('authPass').value;
 const body={username:u,password:pw};
 if(authTab==='register')body.nick=document.getElementById('authNick').value.trim();
@@ -627,7 +637,12 @@ body:JSON.stringify({email})});
 const d=await r.json().catch(()=>({}));
 alert(r.ok?'验证码已发送到邮箱，10分钟内有效':(d.error||'发送失败'))}
 catch(e){alert('网络连接失败，请检查网络后重试')}}
-async function googleLogin(){try{const r=await fetch('/api/auth/config');const d=await r.json();
+async function loadAuthConfig(){try{const r=await fetch('/api/config');const d=await r.json();
+const off=d.googleEnabled===false;
+document.getElementById('googleBtn').style.display=off?'none':'';
+document.getElementById('authDivider').style.display=off?'none':''}catch(e){}}
+async function googleLogin(){try{const r=await fetch('/api/config');const d=await r.json();
+if(d.googleEnabled===false)return alert('谷歌登录已关闭，请用邮箱或手机号登录');
 if(!d.google)return alert('谷歌登录待配置，请先用邮箱或手机号登录');
 location.href='/auth/google'}catch(e){alert('谷歌登录待配置，请先用邮箱或手机号登录')}}
 async function initAuth(){const m=location.hash.match(/token=([a-f0-9]+)/);
@@ -1003,6 +1018,8 @@ function roomName(id){const r=rooms.find(x=>x.id===id);return r?r.name:id}
 async function renderAdmin(){const d=await adminApi('state');if(!d.messages)return;rooms=d.rooms||rooms;
 document.getElementById('adminBody').innerHTML=
 '<p>总消息 '+d.messages.length+' · 今日 '+d.todayCount+' 条 · 参与 '+d.users.length+' 人 · 群聊 '+rooms.length+' 个</p>'+
+'<h3>谷歌登录开关</h3><p>当前状态：<b>'+(d.settings&&d.settings.googleLogin===false?'已关闭':'已打开')+'</b>（关闭后登录页隐藏谷歌按钮，/auth/google 返回已关闭提示）</p>'+
+'<button onclick="toggleGoogleLogin('+(d.settings&&d.settings.googleLogin===false?'true':'false')+')">'+(d.settings&&d.settings.googleLogin===false?'打开谷歌登录':'关闭谷歌登录')+'</button>'+
 '<h3>注册用户 ('+(d.accounts||[]).length+')</h3><table><tr><th>用户名</th><th>昵称</th><th>注册</th><th>状态</th><th></th></tr>'+
 (d.accounts||[]).map(a=>'<tr><td>'+esc(a.username)+'</td><td>'+esc(a.nick)+'</td><td>'+new Date(a.created).toLocaleDateString('zh-CN')+'</td><td>'+(a.banned?'已封禁':'正常')+'</td><td><a href="#" onclick="banAccount(\\''+esc(a.username)+'\\','+(a.banned?'false':'true')+');return false">'+(a.banned?'解封':'封禁账号')+'</a></td></tr>').join('')+'</table>'+
 '<h3>公告</h3><textarea id="annInp" rows="2">'+esc(d.announcement)+'</textarea><button onclick="setAnn()">发布公告</button>'+
@@ -1012,6 +1029,7 @@ document.getElementById('adminBody').innerHTML=
 '<table><tr><th>群</th><th>昵称</th><th>内容</th><th>时间</th><th></th></tr>'+
 d.messages.slice().reverse().map(m=>'<tr><td>'+esc(roomName(m.room))+'</td><td>'+esc(m.nick)+'</td><td>'+esc(m.text)+'</td><td>'+new Date(m.ts).toLocaleString('zh-CN')+'</td><td><a href="#" onclick="adminDel('+m.id+');return false">删除</a></td></tr>').join('')+'</table>'+
 '<h3>修改管理员密码</h3><input id="pwInp" placeholder="新密码"><button onclick="setPw()">修改</button>'}
+async function toggleGoogleLogin(on){await adminApi('setGoogleLogin',{enabled:on});renderAdmin();loadAuthConfig()}
 async function banAccount(u,ban){await adminApi(ban?'banAccount':'unbanAccount',{username:u});renderAdmin()}
 async function setAnn(){await adminApi('announce',{text:document.getElementById('annInp').value});renderAdmin();load()}
 async function ban(){await adminApi('ban',{nick:document.getElementById('banInp').value.trim()});renderAdmin()}
@@ -1022,6 +1040,68 @@ async function setPw(){const p=document.getElementById('pwInp').value.trim();if(
 await adminApi('setPassword',{newPassword:p});adminPw=p;sessionStorage.setItem('adminPw',p);alert('密码已修改')}
 load();setInterval(load,2500);
 </script></body></html>`;
+
+const POLICY_CSS = 'body{margin:0;background:#f7f7f7;color:#333;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.8}' +
+'.wrap{max-width:720px;margin:0 auto;background:#fff;min-height:100vh;padding:28px 22px 48px;box-sizing:border-box}' +
+'h1{font-size:22px;margin:0 0 6px}h2{font-size:16px;margin:26px 0 6px}p,li{font-size:14px;color:#555}ul{padding-left:20px;margin:6px 0}' +
+'.date{color:#b2b2b2;font-size:12px}.foot{margin-top:36px;text-align:center;font-size:13px}a{color:#576b95;text-decoration:none}';
+function policyPage(title, bodyHtml) {
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + ' - 飞聊</title>' +
+    '<style>' + POLICY_CSS + '</style></head><body><div class="wrap">' + bodyHtml +
+    '<p class="foot"><a href="/privacy">隐私政策</a> · <a href="/terms">服务条款</a> · <a href="/">返回飞聊</a></p>' +
+    '</div></body></html>';
+}
+const PRIVACY_HTML = policyPage('隐私政策',
+  '<h1>飞聊隐私政策</h1><p class="date">更新日期：2026年12月23日</p>' +
+  '<p>飞聊是一个个人运营的聊天网站（以下简称「本站」）。本站尊重并保护你的隐私，本政策说明本站收集哪些信息、如何使用，以及你有哪些权利。使用本站即表示你同意本政策。</p>' +
+  '<h2>一、收集的信息</h2><ul>' +
+  '<li>账号信息：注册时填写的邮箱、手机号、昵称、头像，以及加密保存的密码（本站只保存加盐哈希，不保存明文密码）。</li>' +
+  '<li>谷歌登录信息：使用 Google 账号登录时，本站只从谷歌获取你的邮箱、昵称和头像，用于创建或登录账号，不获取你的谷歌密码，也不访问你的邮件、云盘等其他谷歌数据。</li>' +
+  '<li>聊天内容：你发送的文字、图片、视频、语音、文件、位置和朋友圈动态，用于向聊天对象展示和保存聊天记录。</li>' +
+  '<li>设备与日志信息：为保障服务运行和安全，本站服务器可能记录访问时间、浏览器类型等基本日志。</li></ul>' +
+  '<h2>二、信息的使用</h2><ul>' +
+  '<li>用于账号注册、登录验证（包括发送邮箱验证码）和身份识别；</li>' +
+  '<li>用于提供群聊、私聊、朋友圈、语音/视频通话等本站功能；</li>' +
+  '<li>用于维护安全、处理违规内容和封禁违规账号；</li>' +
+  '<li>用于改进本站功能和排查故障。</li></ul>' +
+  '<h2>三、信息的共享与出售</h2>' +
+  '<p>本站不出售你的个人信息，不会将你的邮箱、手机号、聊天内容提供给广告商。仅在以下情形可能共享必要信息：使用谷歌登录、邮件发送等第三方服务完成登录和验证码发送；法律法规要求或有关部门依法提出要求时。</p>' +
+  '<h2>四、信息的保存</h2>' +
+  '<p>账号信息和聊天内容保存在本站服务器上。本站为个人运营，服务器资源有限，数据可能因维护、故障等原因丢失，请勿将本站作为重要资料的唯一保存处。建议不要在聊天中发送身份证号、银行卡号、密码等敏感信息。</p>' +
+  '<h2>五、你的权利</h2><ul>' +
+  '<li>你可以在「我的」页面修改昵称和头像；</li>' +
+  '<li>你可以撤回自己刚发送的消息，删除自己的朋友圈动态；</li>' +
+  '<li>如需删除账号及相关数据，或查询、更正你的信息，请在站内联系管理员，管理员核实后处理。</li></ul>' +
+  '<h2>六、未成年人保护</h2><p>未成年人应在监护人指导下使用本站，不要向陌生人透露个人敏感信息。</p>' +
+  '<h2>七、政策变更</h2><p>本站可能更新本政策，更新后会在本页面公布，继续使用本站即视为同意更新后的政策。</p>' +
+  '<h2>八、联系我们</h2><p>对本政策有疑问，请在站内联系管理员。</p>');
+const TERMS_HTML = policyPage('服务条款',
+  '<h1>飞聊服务条款</h1><p class="date">更新日期：2026年12月23日</p>' +
+  '<p>欢迎使用飞聊。飞聊是个人运营的聊天网站（以下简称「本站」），提供群聊、私聊、朋友圈、语音/视频通话等功能。注册或使用本站即表示你同意本条款和《隐私政策》。</p>' +
+  '<h2>一、账号</h2><ul>' +
+  '<li>你可以用邮箱、手机号或谷歌账号注册登录，注册信息应真实、准确；</li>' +
+  '<li>请妥善保管你的账号和密码，因保管不善造成的损失由你自行承担；</li>' +
+  '<li>一个账号仅限本人使用，不得冒充他人或盗用他人账号。</li></ul>' +
+  '<h2>二、使用规范</h2><p>使用本站时不得从事以下行为：</p><ul>' +
+  '<li>发布违法、淫秽、暴力、诈骗、赌博、侵权等内容；</li>' +
+  '<li>骚扰、辱骂、威胁他人，或发送垃圾广告、刷屏；</li>' +
+  '<li>传播病毒、恶意程序，攻击或破坏本站服务；</li>' +
+  '<li>未经许可收集、泄露他人个人信息；</li>' +
+  '<li>其他违反法律法规或公序良俗的行为。</li></ul>' +
+  '<p>管理员有权删除违规内容，并对违规账号采取禁言、封禁等措施；涉嫌违法的，管理员有权配合有关部门处理。</p>' +
+  '<h2>三、趣味红包说明</h2>' +
+  '<p>本站的「趣味红包」仅为娱乐功能，显示的金额为虚拟数字，不涉及任何真实资金的充值、发送、领取或提现，不构成任何支付或金融服务。</p>' +
+  '<h2>四、内容责任</h2>' +
+  '<p>你发布的内容由你自行负责，与本站及管理员无关。管理员不对用户之间的聊天内容作事先审查，但有权在发现或接到举报后处理违规内容。</p>' +
+  '<h2>五、服务变更与中断</h2>' +
+  '<p>本站为个人运营的免费服务，不保证服务不间断、不保证数据不丢失。管理员可根据需要调整、暂停或终止部分或全部功能，并尽量提前公告。</p>' +
+  '<h2>六、免责声明</h2><ul>' +
+  '<li>因网络故障、服务器维护、第三方服务（如谷歌登录、邮件服务）异常等原因造成的服务中断或数据丢失，本站不承担责任；</li>' +
+  '<li>用户之间因聊天、线下见面、交易等产生的纠纷，由当事人自行解决，与本站无关，请提高警惕，谨防诈骗；</li>' +
+  '<li>本站提供的地图链接等第三方服务，其内容和可用性由第三方负责。</li></ul>' +
+  '<h2>七、条款变更</h2><p>本站可能更新本条款，更新后会在本页面公布，继续使用本站即视为同意更新后的条款。</p>' +
+  '<h2>八、联系我们</h2><p>对本条款有疑问，或需要举报违规内容、删除账号，请在站内联系管理员。</p>');
 
 function json(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); }
 const MAX_BODY = 16 * 1024 * 1024;
@@ -1069,8 +1149,12 @@ http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const url = u.pathname;
   if (url === '/' || url === '/index.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(HTML); }
-  if (url === '/api/auth/config') {
-    return json(res, 200, { google: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) }); }
+  if (url === '/privacy' || url === '/privacy.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(PRIVACY_HTML); }
+  if (url === '/terms' || url === '/terms.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TERMS_HTML); }
+  if (url === '/api/config' || url === '/api/auth/config') {
+    const configured = !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+    const enabled = db.settings.googleLogin !== false;
+    return json(res, 200, { google: configured && enabled, googleEnabled: enabled, googleConfigured: configured }); }
   if (url === '/api/email/code' && req.method === 'POST') return body(req, d => {
     const email = String(d.email || d.identifier || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json(res, 400, { error: '邮箱格式不对' });
@@ -1131,6 +1215,8 @@ http.createServer((req, res) => {
     json(res, 200, { ok: true, token, user: publicAccount(acc) });
   });
   if (url === '/auth/google') {
+    if (db.settings.googleLogin === false) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end('<meta charset="utf-8"><body style="font-family:sans-serif;text-align:center;padding:60px 20px"><h2>谷歌登录已关闭</h2><p>管理员已关闭谷歌登录，请用邮箱或手机号登录。</p><a href="/">返回飞聊</a></body>'); }
     const cid = process.env.GOOGLE_CLIENT_ID, secret = process.env.GOOGLE_CLIENT_SECRET;
     if (!cid || !secret) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end('<meta charset="utf-8"><body style="font-family:sans-serif;text-align:center;padding:60px 20px"><h2>谷歌登录待配置</h2><p>管理员配置 Google OAuth 后即可使用，请先用邮箱或手机号登录。</p><a href="/">返回飞聊</a></body>'); }
@@ -1145,6 +1231,7 @@ http.createServer((req, res) => {
     const cid = process.env.GOOGLE_CLIENT_ID, secret = process.env.GOOGLE_CLIENT_SECRET;
     const fail = msg => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end('<meta charset="utf-8"><body style="font-family:sans-serif;text-align:center;padding:60px 20px"><h2>谷歌登录失败</h2><p>' + msg + '</p><a href="/">返回飞聊</a></body>'); };
+    if (db.settings.googleLogin === false) return fail('谷歌登录已关闭');
     if (!cid || !secret) return fail('谷歌登录待配置');
     const code = u.searchParams.get('code'), state = u.searchParams.get('state');
     if (!code || !googleStates[state]) return fail('验证状态不对，请重试');
@@ -1348,13 +1435,14 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     if (d.action === 'state') return json(res, 200, { messages: db.messages.map(adminMsg), rooms: db.rooms.filter(r => r.type !== 'dm'),
       accounts: Object.values(db.accounts).map(a => ({ username: a.username, email: a.email || '', phone: a.phone || '', google: !!a.googleSub, nick: a.nick, created: a.created, banned: !!a.banned,
         lastSeen: (db.users[a.nick] || {}).lastSeen || 0 })),
-      announcement: db.announcement, banned: db.banned, ...stats() });
+      announcement: db.announcement, banned: db.banned, settings: { googleLogin: db.settings.googleLogin !== false }, ...stats() });
     if (d.action === 'delete') { const t = db.messages.find(m => m.id === d.id); if (t && t.mediaId) delete db.media[t.mediaId]; db.messages = db.messages.filter(m => m.id !== d.id); }
     if (d.action === 'clear') { db.messages = []; db.media = {}; }
     if (d.action === 'announce') db.announcement = String(d.text || '').slice(0, 200);
     if (d.action === 'ban' && d.nick && !db.banned.includes(d.nick)) db.banned.push(d.nick);
     if (d.action === 'unban') db.banned = db.banned.filter(b => b !== d.nick);
     if (d.action === 'setPassword' && d.newPassword) db.adminPassword = String(d.newPassword);
+    if (d.action === 'setGoogleLogin') db.settings.googleLogin = d.enabled !== false;
     if ((d.action === 'banAccount' || d.action === 'unbanAccount') && db.accounts[d.username]) {
       const a = db.accounts[d.username]; a.banned = d.action === 'banAccount';
       if (a.banned) Object.keys(db.sessions).forEach(t => { if (db.sessions[t].username === a.username) delete db.sessions[t]; }); }
