@@ -29,13 +29,23 @@ const signals = {}; // nick -> [event]
 const presence = {}; // nick -> ts
 const googleStates = {};
 const emailCodes = {}; // email -> {hash, exp, attempts, lastSent}
-function verifyEmailCode(email, code) { const rec = emailCodes[email];
-  if (!rec || Date.now() > rec.exp) return false;
+// 返回 ok / format / none（未获取或已失效）/ expired（已过期）/ wrong（输错）/ toomany（错太多次）
+function verifyEmailCode(email, code) {
+  if (!/^\d{6}$/.test(String(code || '').trim())) return 'format';
+  const rec = emailCodes[email];
+  if (!rec) return 'none';
+  if (Date.now() > rec.exp) { delete emailCodes[email]; return 'expired'; }
   rec.attempts++;
-  if (rec.attempts > 5) { delete emailCodes[email]; return false; }
-  const ok = crypto.createHash('sha256').update(email + ':' + String(code || '')).digest('hex') === rec.hash;
-  if (ok) delete emailCodes[email];
-  return ok; }
+  if (rec.attempts > 5) { delete emailCodes[email]; return 'toomany'; }
+  const ok = crypto.createHash('sha256').update(email + ':' + String(code).trim()).digest('hex') === rec.hash;
+  if (ok) { delete emailCodes[email]; return 'ok'; }
+  return 'wrong'; }
+function emailCodeError(status) {
+  if (status === 'format') return '验证码是6位数字，请检查邮箱里的最新一封';
+  if (status === 'expired') return '验证码已过期（15分钟），请点「获取验证码」重新获取';
+  if (status === 'toomany') return '验证码输错次数太多已失效，请点「获取验证码」重新获取';
+  if (status === 'wrong') return '验证码输错了，请对照邮箱里最新一封邮件的6位数字再填';
+  return '还没有获取验证码，或验证码已失效，请点「获取验证码」重新获取'; }
 // 防人机图形验证码（自建 SVG，不依赖谷歌 reCAPTCHA）+ IP 限频
 const captchas = {}; // id -> {hash, exp}
 const rateBuckets = {}; // key -> [ts]
@@ -554,6 +564,7 @@ background:transparent;color:#191919;font-size:16px;padding:15px 2px;margin:0;ou
 #authBox .auth-code-btn{flex:none;background:none;border:0;border-radius:0;box-shadow:none;backdrop-filter:none;
 -webkit-backdrop-filter:none;color:#07c160;font-size:14.5px;font-weight:500;padding:0 2px;border-bottom:1px solid #e5e5e5}
 #authBox .auth-code-btn:active{opacity:.6;transform:none}
+#authBox .auth-code-btn:disabled{color:#b2b2b2}
 #authSubmit{width:100%;margin-top:30px;padding:13.5px;background:#07c160;color:#fff;border:0;border-radius:6px;
 font-size:16.5px;font-weight:600;box-shadow:none;letter-spacing:2px}
 #authSubmit:active{background:#06ad56;transform:none;filter:none}
@@ -658,8 +669,8 @@ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 <input type="text" id="authNick" placeholder="昵称（注册时填）" maxlength="20" style="display:none">
 <input type="password" id="authPass" placeholder="密码（至少6位）" autocomplete="current-password">
 <div class="auth-code-row" id="authCodeRow" style="display:none">
-<input type="text" id="authCode" placeholder="邮箱验证码" maxlength="6" inputmode="numeric">
-<button class="auth-code-btn" onclick="sendEmailCode()">获取验证码</button></div>
+<input type="text" id="authCode" placeholder="邮箱验证码（6位数字）" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+<button class="auth-code-btn" id="authCodeBtn" onclick="sendEmailCode()">获取验证码</button></div>
 <div class="auth-captcha-row" id="captchaRow">
 <input type="text" id="captchaInput" placeholder="图形验证码（点图刷新）" maxlength="4" autocomplete="off">
 <img id="captchaImg" alt="图形验证码" title="点击刷新" onclick="refreshCaptcha()"></div>
@@ -738,6 +749,7 @@ let authTab='login';
 let loginMethod='password';
 let siteCfg={};
 let captchaId='',captchaEnabled=true;
+document.getElementById('authCode').addEventListener('input',e=>{e.target.value=e.target.value.replace(/[^0-9]/g,'').slice(0,6)});
 async function refreshCaptcha(){if(!captchaEnabled)return;
 try{const r=await fetch('/api/captcha');const d=await r.json();
 if(d.id){captchaId=d.id;document.getElementById('captchaImg').src=d.image;
@@ -757,7 +769,7 @@ document.getElementById('loginByCode').className=loginMethod==='code'?'':'ghost'
 document.getElementById('loginByCode').style.display=codeOff?'none':'';
 document.getElementById('authPass').style.display=codeLogin?'none':'';
 document.getElementById('authUser').placeholder=codeLogin?'邮箱（验证码登录仅支持邮箱）':'邮箱 / 手机号 / 用户名';
-document.getElementById('authCode').placeholder=authTab==='register'?'邮箱验证码（邮箱注册必填）':'邮箱验证码';
+document.getElementById('authCode').placeholder=authTab==='register'?'邮箱验证码（6位数字，邮箱注册必填）':'邮箱验证码（6位数字）';
 document.getElementById('authNote').textContent=authTab==='register'?
 (codeOff?'邮箱/手机号+密码注册。已有账号？点上面「登录」。':
 '邮箱注册需填邮箱验证码；手机号为手机号+密码注册，不发短信验证码。已有账号？点上面「登录」。'):
@@ -782,7 +794,9 @@ if(codeLogin&&u.indexOf('@')<0)return alert('验证码登录仅支持邮箱，�
 const body={username:u,password:pw};
 if(authTab==='register')body.nick=document.getElementById('authNick').value.trim();
 if(authTab==='register'||codeLogin){const code=document.getElementById('authCode').value.trim();
-if(codeLogin&&!code)return alert('请先获取并填写邮箱验证码');if(code)body.code=code}
+const needCode=codeLogin||(authTab==='register'&&u.indexOf('@')>=0&&siteCfg.emailCode!==false);
+if(needCode&&code.length!==6)return alert('验证码是6位数字，请检查邮箱里的最新一封');
+if(code)body.code=code}
 addCaptcha(body);
 try{const r=await fetch(authTab==='register'?'/api/register':(codeLogin?'/api/login/code':'/api/login'),{method:'POST',
 headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -790,13 +804,24 @@ const d=await r.json().catch(()=>({}));
 if(!r.ok){alert(d.error||'失败，请重试');refreshCaptcha();return}
 token=d.token;localStorage.setItem('feiliaoToken',token);setUser(d.user)}
 catch(e){alert('网络连接失败，请检查网络后重试')}}
+let codeCountdownTimer=null;
+function startCodeCountdown(){const btn=document.getElementById('authCodeBtn');let left=60;
+btn.disabled=true;btn.textContent=left+'秒后重发';
+clearInterval(codeCountdownTimer);
+codeCountdownTimer=setInterval(()=>{left--;
+if(left<=0){clearInterval(codeCountdownTimer);btn.disabled=false;btn.textContent='获取验证码'}
+else btn.textContent=left+'秒后重发'},1000)}
 async function sendEmailCode(){if(authTab!=='register'&&!(authTab==='login'&&loginMethod==='code'))return;
 const email=document.getElementById('authUser').value.trim();
 if(email.indexOf('@')<0)return alert('先在上面填邮箱，再点获取验证码');
 try{const r=await fetch('/api/email/code',{method:'POST',headers:{'Content-Type':'application/json'},
 body:JSON.stringify(addCaptcha({email}))});
 const d=await r.json().catch(()=>({}));
-alert(r.ok?'验证码已发送到邮箱，10分钟内有效':(d.error||'发送失败'));refreshCaptcha()}
+if(r.ok){startCodeCountdown();document.getElementById('authCode').focus();
+alert('验证码已发送到 '+email+'，请查收最新一封邮件，15分钟内有效')}
+else alert(d.error||'发送失败');
+// 只刷新图形验证码，不清空/不影响已获取的邮箱验证码
+refreshCaptcha()}
 catch(e){alert('网络连接失败，请检查网络后重试')}}
 async function loadAuthConfig(){try{const r=await fetch('/api/config');const d=await r.json();siteCfg=d;
 const off=d.googleEnabled===false;
@@ -1535,11 +1560,11 @@ http.createServer((req, res) => {
       return json(res, 503, { error: '邮件服务待配置，暂时无法发送验证码，请用手机号+密码登录' });
     const code = String(Math.floor(100000 + Math.random() * 900000));
     emailCodes[email] = { hash: crypto.createHash('sha256').update(email + ':' + code).digest('hex'),
-      exp: now + 10 * 60 * 1000, attempts: 0, lastSent: now };
+      exp: now + 15 * 60 * 1000, attempts: 0, lastSent: now };
     if (process.env.FEILIAO_EMAIL_CODE_TEST === '1' && !process.env.RESEND_API_KEY)
       return json(res, 200, { ok: true, testCode: code, hint: '本地测试模式' });
     const payload = JSON.stringify({ from: process.env.MAIL_FROM || '飞聊 <onboarding@resend.dev>',
-      to: [email], subject: '飞聊验证码', text: '你的飞聊验证码是 ' + code + '，10分钟内有效。如非本人操作请忽略。' });
+      to: [email], subject: '飞聊验证码', text: '你的飞聊验证码是 ' + code + '，15分钟内有效。如非本人操作请忽略。' });
     const mreq = https.request({ hostname: 'api.resend.com', path: '/emails', method: 'POST',
       headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(payload) } }, mres => {
@@ -1565,8 +1590,9 @@ http.createServer((req, res) => {
     if (!nick) return json(res, 400, { error: '昵称不能为空' });
     if (findAccount(id)) return json(res, 409, { error: id.kind === 'email' ? '邮箱已被注册' : id.kind === 'phone' ? '手机号已被注册' : '用户名已被注册' });
     if (Object.values(db.accounts).some(a => a.nick === nick)) return json(res, 409, { error: '昵称已被占用，换一个' });
-    if (id.kind === 'email' && db.settings.emailCode !== false && !verifyEmailCode(id.value, d.code))
-      return json(res, 400, { error: '邮箱验证码不对或已过期，请重新获取' });
+    if (id.kind === 'email' && db.settings.emailCode !== false) {
+      const v = verifyEmailCode(id.value, d.code);
+      if (v !== 'ok') return json(res, 400, { error: emailCodeError(v) }); }
     const salt = crypto.randomBytes(16).toString('hex');
     let username = id.kind === 'username' ? id.value : (id.kind === 'email' ? id.value.split('@')[0].replace(/[^a-z0-9_]/g, '') : 'u' + id.value.slice(-10));
     if (username.length < 3) username = 'user' + username;
@@ -1601,8 +1627,8 @@ http.createServer((req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))
       return json(res, 400, { error: '验证码登录仅支持邮箱，请填邮箱或用密码登录' });
     const acc = Object.values(db.accounts).find(a => a.email === email) || null;
-    if (!verifyEmailCode(email, d.code))
-      return json(res, 401, { error: '邮箱验证码不对或已过期，请重新获取' });
+    const v = verifyEmailCode(email, d.code);
+    if (v !== 'ok') return json(res, 401, { error: emailCodeError(v) });
     if (!acc) return json(res, 401, { error: '该邮箱还没注册，请先注册' });
     if (acc.banned) return json(res, 403, { error: '账号已被封禁' });
     const token = makeToken(acc.username);
