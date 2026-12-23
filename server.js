@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const https = require('https');
 const PORT = process.env.PORT || 3000;
 const DATA = path.join(__dirname, 'data.json');
-let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'lp888', settings: { googleLogin: true } };
+let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'lp888', settings: { googleLogin: true, register: true, emailCode: true, maintenance: false, siteName: '飞聊' } };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA, 'utf8'))); } catch (e) {}
 if (!db.rooms || !db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
 if (!db.media) db.media = {};
@@ -16,7 +16,9 @@ if (!db.users) db.users = {};
 if (!db.accounts) db.accounts = {};
 if (!db.sessions) db.sessions = {};
 if (!db.settings || typeof db.settings !== 'object') db.settings = {};
-if (typeof db.settings.googleLogin !== 'boolean') db.settings.googleLogin = true;
+['googleLogin','register','emailCode'].forEach(k=>{ if (typeof db.settings[k] !== 'boolean') db.settings[k] = true; });
+if (typeof db.settings.maintenance !== 'boolean') db.settings.maintenance = false;
+if (!db.settings.siteName) db.settings.siteName = '飞聊';
 db.messages.forEach(m => { if (!m.room) m.room = 'hall'; if (!m.type) m.type = 'text'; });
 if (!db.messages.length) db.messages.push({ id: 1, nick: '豆包', text: '欢迎来到飞聊，在这里随便聊。', type: 'text', room: 'hall', ts: Date.now() });
 function save() { try { fs.writeFileSync(DATA, JSON.stringify(db)); } catch (e) {} }
@@ -426,6 +428,53 @@ padding:6px 10px calc(6px + env(safe-area-inset-bottom))}
 @media (min-width:760px){.page{padding-left:calc(50% - 360px);padding-right:calc(50% - 360px)}
 #tabbar{padding-left:calc(50% - 360px);padding-right:calc(50% - 360px)}}
 
+
+/* ===== 管理应用 ===== */
+#admin{padding:0;background:#f7f7f7}
+.adm-top{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid #e5e5e5;display:flex;align-items:center;gap:10px;padding:12px 16px}
+.adm-top b{font-size:17px;flex:1}
+.adm-wrap{display:flex;max-width:1100px;margin:0 auto;align-items:flex-start}
+.adm-nav{position:sticky;top:53px;width:150px;flex:none;background:#fff;min-height:calc(100vh - 53px);border-right:1px solid #e5e5e5;padding:10px 0}
+.adm-nav button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:0;color:#333;font-size:15px;padding:13px 18px;box-shadow:none}
+.adm-nav button.on{color:#07c160;font-weight:600;background:#f0faf4;box-shadow:inset 3px 0 0 #07c160}
+.adm-main{flex:1;min-width:0;padding:16px}
+.adm-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-bottom:16px}
+.adm-card{background:#fff;border-radius:10px;padding:16px}
+.adm-card .n{font-size:28px;font-weight:700;color:#07c160}
+.adm-card .t{color:#888;font-size:13px;margin-top:2px}
+.adm-box{background:#fff;border-radius:10px;padding:16px;margin-bottom:16px;overflow-x:auto}
+.adm-box h3{margin:0 0 12px}
+.adm-chart{display:flex;align-items:flex-end;gap:8px;height:120px;padding-top:8px}
+.adm-bar{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
+.adm-bar i{display:block;width:70%;max-width:34px;background:#07c160;border-radius:4px 4px 0 0;min-height:3px}
+.adm-bar.blue i{background:#10aeff}
+.adm-bar span{font-size:11px;color:#888}
+.adm-bar b{font-size:12px}
+.adm-row{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid #f0f0f0;font-size:14px}
+.adm-row:last-child{border-bottom:0}
+.adm-row .grow{flex:1;min-width:0;word-break:break-word}
+.adm-sub{color:#999;font-size:12px}
+.adm-btn{background:#07c160;color:#fff;border:0;border-radius:6px;padding:7px 14px;font-size:13.5px;flex:none}
+.adm-btn.ghost{background:#fff;color:#333;border:1px solid #ddd}
+.adm-btn.danger{background:#fa5151}
+.adm-btn:disabled{opacity:.5}
+.adm-search{width:100%;padding:11px 12px;border:1px solid #e5e5e5;border-radius:8px;background:#f7f7f7;font-size:15px;margin-bottom:8px;color:#333}
+.adm-switch{width:52px;height:30px;border-radius:15px;background:#ddd;border:0;position:relative;flex:none;padding:0;box-shadow:none}
+.adm-switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:.2s}
+.adm-switch.on{background:#07c160}
+.adm-switch.on::after{left:25px}
+.adm-tag{display:inline-block;padding:1px 8px;border-radius:10px;background:#f0faf4;color:#07c160;font-size:12px}
+.adm-tag.red{background:#fff0f0;color:#fa5151}
+.adm-tag.grey{background:#f2f2f2;color:#888}
+#maintBox{position:fixed;inset:0;background:#fff;z-index:45;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px;color:#333}
+#maintBox .biglogo{width:72px;height:72px;border-radius:18px;background:#07c160;font-size:36px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+@media (max-width:700px){.adm-wrap{flex-direction:column}.adm-nav{position:fixed;bottom:0;left:0;right:0;top:auto;width:100%;min-height:0;display:flex;overflow-x:auto;border-right:0;border-top:1px solid #e5e5e5;z-index:6;padding:0}
+.adm-nav button{flex:1;white-space:nowrap;text-align:center;padding:12px 6px;font-size:13px}.adm-nav button.on{box-shadow:inset 0 3px 0 #07c160}
+.adm-main{width:100%;padding:12px 12px 84px}}
+@media (prefers-color-scheme:dark){#admin{background:#111}.adm-top,.adm-nav,.adm-card,.adm-box{background:#1e1e1e;border-color:#333}
+.adm-nav button{color:#ddd}.adm-nav button.on{background:#14301f}.adm-search{background:#2a2a2a;border-color:#333;color:#eee}
+.adm-row{border-color:#2a2a2a}.adm-btn.ghost{background:#2a2a2a;color:#eee;border-color:#444}#maintBox{background:#111;color:#eee}}
+
 /* ===== 登录/注册页：微信风（白底 + 绿色主按钮） ===== */
 #authBox{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none;align-items:flex-start;padding:0;overflow-y:auto}
 #authBox .card{background:#fff;color:#191919;backdrop-filter:none;-webkit-backdrop-filter:none;border:0;border-radius:0;
@@ -538,22 +587,22 @@ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 </nav>
 
 <div class="modal" id="authBox" style="display:flex;z-index:40"><div class="card nickcard">
-<div class="biglogo">✈️</div><h2>飞聊</h2><p class="hint" id="authHint">登录后开始聊天</p>
+<div class="biglogo">✈️</div><h2 id="authTitle">飞聊</h2><p class="hint" id="authHint">登录后开始聊天</p>
 <div class="auth-tabs">
 <button id="authTabLogin" onclick="authMode('login')">登录</button>
 <button id="authTabRegister" class="ghost" onclick="authMode('register')">注册</button></div>
 <input type="text" id="authUser" placeholder="邮箱 / 手机号 / 用户名" maxlength="60" autocomplete="username">
 <input type="text" id="authNick" placeholder="昵称（注册时填）" maxlength="20" style="display:none">
 <input type="password" id="authPass" placeholder="密码（至少6位）" autocomplete="current-password">
-<div class="auth-code-row">
+<div class="auth-code-row" id="authCodeRow">
 <input type="text" id="authCode" placeholder="邮箱验证码（邮箱注册必填）" maxlength="6" inputmode="numeric">
 <button class="auth-code-btn" onclick="sendEmailCode()">获取验证码</button></div>
 <button id="authSubmit" onclick="submitAuth()">登录</button>
 <div class="auth-divider" id="authDivider">其他登录方式</div>
 <button class="auth-google" id="googleBtn" onclick="googleLogin()"><svg width="19" height="19" viewBox="0 0 48 48" aria-hidden="true" style="vertical-align:-3px;margin-right:10px"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>使用 Google 账号登录</button>
-<p class="auth-note">邮箱注册需验证码（登录可用密码或验证码）；手机号为手机号+密码，不发短信验证码。没账号？点上面「注册」。</p>
+<p class="auth-note" id="authNote">邮箱注册需验证码（登录可用密码或验证码）；手机号为手机号+密码，不发短信验证码。没账号？点上面「注册」。</p>
 <label class="auth-agree" id="authAgree"><input type="checkbox" id="agreeCheck"><span>注册即表示同意<a href="/terms" target="_blank">《服务条款》</a>和<a href="/privacy" target="_blank">《隐私政策》</a></span></label>
-<p class="auth-policy"><a href="/privacy" target="_blank">隐私政策</a> · <a href="/terms" target="_blank">服务条款</a></p>
+<p class="auth-policy"><a href="/privacy" target="_blank">隐私政策</a> · <a href="/terms" target="_blank">服务条款</a> · <a href="#" onclick="openAdmin();return false">管理员入口</a></p>
 </div></div>
 
 <div class="modal" id="profileBox"><div class="card"><h3>个人资料</h3>
@@ -571,8 +620,14 @@ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 <div id="callBtns"></div>
 <p class="hint">通话需要双方同时打开飞聊页面，对方昵称要填对。</p></div></div>
 
-<div id="admin"><button class="ghost" onclick="document.getElementById('admin').style.display='none'">← 返回聊天</button>
-<h2>管理员后台</h2><div id="adminBody"></div></div>
+<div id="maintBox"><div class="biglogo">✈️</div><h2>维护中</h2>
+<p class="hint">站点正在维护，暂时不能聊天，请稍后再来。</p>
+<button class="adm-btn" onclick="openAdmin()">管理员入口</button></div>
+<div id="admin"><div class="adm-top"><button class="adm-btn ghost" onclick="closeAdmin()">← 返回</button>
+<b>🛠️ 管理后台</b><button class="adm-btn ghost" onclick="renderAdmin()">刷新</button>
+<button class="adm-btn ghost" onclick="adminLogout()">退出后台</button></div>
+<div class="adm-wrap"><nav class="adm-nav" id="admNav"></nav>
+<div class="adm-main" id="adminBody"></div></div></div>
 <audio id="remoteAudio" autoplay></audio>
 <div class="modal" id="msgMenuBox"><div class="card"><h3>消息操作</h3><div class="menulist" id="msgMenuList"></div>
 <button class="ghost" style="width:100%" onclick="closeModal('msgMenuBox')">取消</button></div></div>
@@ -637,10 +692,23 @@ body:JSON.stringify({email})});
 const d=await r.json().catch(()=>({}));
 alert(r.ok?'验证码已发送到邮箱，10分钟内有效':(d.error||'发送失败'))}
 catch(e){alert('网络连接失败，请检查网络后重试')}}
-async function loadAuthConfig(){try{const r=await fetch('/api/config');const d=await r.json();
+let siteCfg={};
+async function loadAuthConfig(){try{const r=await fetch('/api/config');const d=await r.json();siteCfg=d;
 const off=d.googleEnabled===false;
 document.getElementById('googleBtn').style.display=off?'none':'';
-document.getElementById('authDivider').style.display=off?'none':''}catch(e){}}
+document.getElementById('authDivider').style.display=off?'none':'';
+if(d.siteName){document.title=d.siteName;document.getElementById('authTitle').textContent=d.siteName;
+if(view!=='chat'&&view!=='moments')document.getElementById('headerTitle').textContent=d.siteName}
+const regOff=d.register===false;
+document.getElementById('authTabRegister').style.display=regOff?'none':'';
+if(regOff&&authTab==='register')authMode('login');
+const codeOff=d.emailCode===false;
+document.getElementById('authCodeRow').style.display=codeOff?'none':'';
+document.getElementById('authNote').textContent=codeOff?'邮箱/手机号+密码登录注册。没账号？点上面「注册」。':
+'邮箱注册需验证码（登录可用密码或验证码）；手机号为手机号+密码，不发短信验证码。没账号？点上面「注册」。';
+document.getElementById('maintBox').style.display=d.maintenance?'flex':'none';
+if(d.maintenance)document.getElementById('admin').style.zIndex=46;
+}catch(e){}}
 async function googleLogin(){try{const r=await fetch('/api/config');const d=await r.json();
 if(d.googleEnabled===false)return alert('谷歌登录已关闭，请用邮箱或手机号登录');
 if(!d.google)return alert('谷歌登录待配置，请先用邮箱或手机号登录');
@@ -769,6 +837,7 @@ el.addEventListener('touchmove',()=>clearTimeout(timer))})}
 async function load(){if(!nick||!token)return;
 try{const r=await fetch('/api/state?room='+encodeURIComponent(room),{headers:{Authorization:'Bearer '+token}});
 if(r.status===401){token='';localStorage.removeItem('feiliaoToken');openModal('authBox');return}
+if(r.status===503){loadAuthConfig();return}
 const d=await r.json();
 rooms=d.rooms||rooms;conversations=d.conversations||[];contacts=d.contacts||[];onlineList=d.online||[];announcement=d.announcement||'';
 const a=document.getElementById('announce');a.style.display=announcement?'block':'none';a.textContent='📢 '+announcement;
@@ -1009,35 +1078,160 @@ async function deleteMoment(id){if(!confirm('删除这条动态？'))return;
 await post('/api/moments',{action:'delete',id,nick});loadMoments()}
 // 管理员
 let adminPw=sessionStorage.getItem('adminPw')||'';
+let admMod='overview',admCache={};
+const ADM_MODS=[['overview','📊 概览'],['users','👥 用户'],['messages','💬 消息'],['rooms','👨‍👩‍👧 群聊'],['moments','🌈 朋友圈'],['announce','📢 公告'],['settings','⚙️ 设置'],['data','💾 数据']];
 async function openAdmin(){document.getElementById('admin').style.display='block';
-if(!adminPw){adminPw=prompt('管理员密码')||'';sessionStorage.setItem('adminPw',adminPw)}renderAdmin()}
-async function adminApi(action,extra){const r=await fetch('/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},
-body:JSON.stringify(Object.assign({action,password:adminPw},extra||{}))});const d=await r.json();
-if(!r.ok){alert(d.error||'失败');if(r.status===401){adminPw='';sessionStorage.removeItem('adminPw')}}return d}
-function roomName(id){const r=rooms.find(x=>x.id===id);return r?r.name:id}
-async function renderAdmin(){const d=await adminApi('state');if(!d.messages)return;rooms=d.rooms||rooms;
-document.getElementById('adminBody').innerHTML=
-'<p>总消息 '+d.messages.length+' · 今日 '+d.todayCount+' 条 · 参与 '+d.users.length+' 人 · 群聊 '+rooms.length+' 个</p>'+
-'<h3>谷歌登录开关</h3><p>当前状态：<b>'+(d.settings&&d.settings.googleLogin===false?'已关闭':'已打开')+'</b>（关闭后登录页隐藏谷歌按钮，/auth/google 返回已关闭提示）</p>'+
-'<button onclick="toggleGoogleLogin('+(d.settings&&d.settings.googleLogin===false?'true':'false')+')">'+(d.settings&&d.settings.googleLogin===false?'打开谷歌登录':'关闭谷歌登录')+'</button>'+
-'<h3>注册用户 ('+(d.accounts||[]).length+')</h3><table><tr><th>用户名</th><th>昵称</th><th>注册</th><th>状态</th><th></th></tr>'+
-(d.accounts||[]).map(a=>'<tr><td>'+esc(a.username)+'</td><td>'+esc(a.nick)+'</td><td>'+new Date(a.created).toLocaleDateString('zh-CN')+'</td><td>'+(a.banned?'已封禁':'正常')+'</td><td><a href="#" onclick="banAccount(\\''+esc(a.username)+'\\','+(a.banned?'false':'true')+');return false">'+(a.banned?'解封':'封禁账号')+'</a></td></tr>').join('')+'</table>'+
-'<h3>公告</h3><textarea id="annInp" rows="2">'+esc(d.announcement)+'</textarea><button onclick="setAnn()">发布公告</button>'+
-'<h3>封禁昵称</h3><input id="banInp" placeholder="要封禁的昵称"><button onclick="ban()">封禁</button>'+
-'<p>已封禁：'+(d.banned.map(b=>esc(b)+' <a href="#" onclick="unban(\\''+esc(b)+'\\');return false">解封</a>').join('、')||'无')+'</p>'+
-'<h3>全部消息</h3><button style="background:#e64340" onclick="clearAll()">清空全部消息</button>'+
-'<table><tr><th>群</th><th>昵称</th><th>内容</th><th>时间</th><th></th></tr>'+
-d.messages.slice().reverse().map(m=>'<tr><td>'+esc(roomName(m.room))+'</td><td>'+esc(m.nick)+'</td><td>'+esc(m.text)+'</td><td>'+new Date(m.ts).toLocaleString('zh-CN')+'</td><td><a href="#" onclick="adminDel('+m.id+');return false">删除</a></td></tr>').join('')+'</table>'+
-'<h3>修改管理员密码</h3><input id="pwInp" placeholder="新密码"><button onclick="setPw()">修改</button>'}
-async function toggleGoogleLogin(on){await adminApi('setGoogleLogin',{enabled:on});renderAdmin();loadAuthConfig()}
-async function banAccount(u,ban){await adminApi(ban?'banAccount':'unbanAccount',{username:u});renderAdmin()}
-async function setAnn(){await adminApi('announce',{text:document.getElementById('annInp').value});renderAdmin();load()}
-async function ban(){await adminApi('ban',{nick:document.getElementById('banInp').value.trim()});renderAdmin()}
-async function unban(n){await adminApi('unban',{nick:n});renderAdmin()}
-async function adminDel(id){await adminApi('delete',{id});renderAdmin();load()}
-async function clearAll(){if(confirm('确定清空全部消息？')){await adminApi('clear');renderAdmin();load()}}
-async function setPw(){const p=document.getElementById('pwInp').value.trim();if(!p)return;
-await adminApi('setPassword',{newPassword:p});adminPw=p;sessionStorage.setItem('adminPw',p);alert('密码已修改')}
+if(!adminPw){adminPw=prompt('管理员密码')||'';if(adminPw)sessionStorage.setItem('adminPw',adminPw)}
+renderAdmin()}
+function closeAdmin(){document.getElementById('admin').style.display='none';loadAuthConfig();load()}
+function adminLogout(){adminPw='';sessionStorage.removeItem('adminPw');closeAdmin()}
+async function adminApi(action,extra){const r=await fetch('/api/admin/'+action,{method:'POST',headers:{'Content-Type':'application/json'},
+body:JSON.stringify(Object.assign({password:adminPw},extra||{}))});
+const d=await r.json().catch(()=>({}));
+if(!r.ok){alert(d.error||'失败');if(r.status===401){adminPw='';sessionStorage.removeItem('adminPw');
+document.getElementById('adminBody').innerHTML='<div class="adm-box">管理员密码不对。<br><br><button class="adm-btn" onclick="openAdmin()">重新输入</button></div>'}}
+return d}
+function admTime(ts){return ts?new Date(ts).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—'}
+function admNav(){document.getElementById('admNav').innerHTML=ADM_MODS.map(m=>
+'<button class="'+(admMod===m[0]?'on':'')+'" onclick="admGo(\\''+m[0]+'\\')">'+m[1]+'</button>').join('')}
+function admGo(m){admMod=m;renderAdmin()}
+async function renderAdmin(){admNav();
+const box=document.getElementById('adminBody');box.innerHTML='<div class="adm-box">加载中…</div>';
+if(admMod==='overview')return admOverview(box);
+if(admMod==='users')return admUsers(box);
+if(admMod==='messages')return admMessages(box);
+if(admMod==='rooms')return admRooms(box);
+if(admMod==='moments')return admMoments(box);
+if(admMod==='announce')return admAnnounce(box);
+if(admMod==='settings')return admSettings(box);
+if(admMod==='data')return admData(box)}
+function admChart(title,days,key,cls){const max=Math.max(1,...days.map(d=>d[key]));
+return '<div class="adm-box"><h3>'+title+'</h3><div class="adm-chart">'+days.map(d=>
+'<div class="adm-bar '+cls+'"><b>'+d[key]+'</b><i style="height:'+Math.round(d[key]/max*70)+'%"></i><span>'+d.label+'</span></div>').join('')+'</div></div>'}
+async function admOverview(box){const d=await adminApi('overview');if(!d.ok)return;
+const c=d.counts;
+box.innerHTML='<div class="adm-cards">'+
+[['注册用户',c.users],['今日注册',c.todayRegister],['消息总数',c.messages],['今日消息',c.todayMessages],
+['群聊',c.rooms],['朋友圈',c.moments],['在线人数',c.online],['封禁账号',c.banned]].map(x=>
+'<div class="adm-card"><div class="n">'+x[1]+'</div><div class="t">'+x[0]+'</div></div>').join('')+'</div>'+
+admChart('近7天注册',d.days,'registers','')+admChart('近7天消息',d.days,'messages','blue')+
+'<div class="adm-box"><h3>最近注册用户</h3>'+(d.recentUsers.map(u=>
+'<div class="adm-row"><div class="grow"><b>'+esc(u.nick)+'</b> <span class="adm-sub">'+esc(u.contact)+'</span></div><span class="adm-sub">'+admTime(u.created)+'</span></div>').join('')||'暂无')+'</div>'+
+'<div class="adm-box"><h3>最近消息</h3>'+(d.recentMessages.map(m=>
+'<div class="adm-row"><div class="grow"><b>'+esc(m.nick)+'</b> <span class="adm-tag grey">'+esc(m.roomName)+'</span><br>'+esc(m.text)+'</div><span class="adm-sub">'+admTime(m.ts)+'</span></div>').join('')||'暂无')+'</div>'}
+async function admUsers(box){const d=await adminApi('users');if(!d.ok)return;admCache.users=d.users;
+box.innerHTML='<div class="adm-box"><h3>用户管理（'+d.users.length+'）</h3>'+
+'<input class="adm-search" id="admUserQ" placeholder="🔍 搜昵称 / 邮箱 / 手机号" oninput="admUserList()">'+
+'<div id="admUserList"></div></div>'+
+'<div class="adm-box"><h3>封禁昵称（旧版）</h3><input class="adm-search" id="banInp" placeholder="要封禁的昵称">'+
+'<button class="adm-btn danger" onclick="admBanNick()">封禁昵称</button>'+
+'<p class="adm-sub">已封禁：'+(d.bannedNicks.map(b=>esc(b)+' <a href="#" onclick="admUnbanNick(\\''+esc(b)+'\\');return false">解封</a>').join('、')||'无')+'</p></div>';
+admUserList()}
+function admUserList(){const q=(document.getElementById('admUserQ').value||'').toLowerCase();
+const list=admCache.users.filter(u=>!q||(u.nick+' '+u.contact+' '+u.username).toLowerCase().includes(q));
+document.getElementById('admUserList').innerHTML=list.map(u=>
+'<div class="adm-row"><div class="grow"><b>'+esc(u.nick)+'</b> '+(u.banned?'<span class="adm-tag red">已封禁</span>':'<span class="adm-tag">正常</span>')+
+' <span class="adm-tag grey">'+esc(u.method)+'</span><br><span class="adm-sub">'+esc(u.contact)+' · 注册 '+admTime(u.created)+' · 消息 '+u.msgCount+' 条 · 动态 '+u.momentCount+' 条</span></div>'+
+'<button class="adm-btn ghost" onclick="admResetNick(\\''+esc(u.username)+'\\')">改昵称</button>'+
+'<button class="adm-btn '+(u.banned?'':'danger')+'" onclick="admBanUser(\\''+esc(u.username)+'\\','+(u.banned?'false':'true')+')">'+(u.banned?'解封':'封禁')+'</button>'+
+'<button class="adm-btn danger" onclick="admDelUser(\\''+esc(u.username)+'\\',\\''+esc(u.nick)+'\\')">删除</button></div>').join('')||'<p class="adm-sub">没有匹配的用户</p>'}
+async function admBanUser(u,ban){await adminApi(ban?'banAccount':'unbanAccount',{username:u});renderAdmin()}
+async function admDelUser(u,nick){if(!confirm('确定删除账号「'+nick+'」？该用户将无法登录（历史消息保留）。'))return;
+await adminApi('deleteAccount',{username:u});renderAdmin()}
+async function admResetNick(u){const n=prompt('输入新昵称');if(!n)return;
+const d=await adminApi('resetNick',{username:u,nick:n.trim()});if(d.ok)renderAdmin()}
+async function admBanNick(){const n=document.getElementById('banInp').value.trim();if(!n)return;
+await adminApi('ban',{nick:n});renderAdmin()}
+async function admUnbanNick(n){await adminApi('unban',{nick:n});renderAdmin()}
+async function admMessages(box){const d=await adminApi('messages');if(!d.ok)return;admCache.msgs=d.messages;admCache.rooms=d.rooms;
+box.innerHTML='<div class="adm-box"><h3>消息管理（'+d.messages.length+'）</h3>'+
+'<input class="adm-search" id="admMsgQ" placeholder="🔍 搜关键词 / 发送者" oninput="admMsgList()">'+
+'<div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap"><select id="admClearRoom" class="adm-search" style="flex:1;width:auto;margin:0">'+
+d.rooms.map(r=>'<option value="'+esc(r.id)+'">'+esc(r.name)+'</option>').join('')+'</select>'+
+'<button class="adm-btn danger" onclick="admClearRoom()">清空该群消息</button>'+
+'<button class="adm-btn danger" onclick="admClearAll()">清空全部</button></div>'+
+'<div id="admMsgList"></div></div>';
+admMsgList()}
+function admMsgList(){const q=(document.getElementById('admMsgQ').value||'').toLowerCase();
+const list=admCache.msgs.filter(m=>!q||(m.text+' '+m.nick+' '+m.roomName).toLowerCase().includes(q)).slice(0,300);
+document.getElementById('admMsgList').innerHTML=list.map(m=>
+'<div class="adm-row"><div class="grow"><b>'+esc(m.nick)+'</b> <span class="adm-tag grey">'+esc(m.roomName)+'</span><br>'+esc(m.text)+
+'<br><span class="adm-sub">'+admTime(m.ts)+'</span></div>'+
+'<button class="adm-btn danger" onclick="admDelMsg('+m.id+')">删除</button></div>').join('')||'<p class="adm-sub">没有匹配的消息</p>'}
+async function admDelMsg(id){if(!confirm('删除这条消息？'))return;await adminApi('delete',{id});renderAdmin()}
+async function admClearRoom(){const sel=document.getElementById('admClearRoom');
+if(!confirm('确定清空「'+sel.options[sel.selectedIndex].text+'」的全部消息？'))return;
+await adminApi('clearRoom',{room:sel.value});renderAdmin()}
+async function admClearAll(){if(!confirm('确定清空全部消息？'))return;await adminApi('clear');renderAdmin()}
+async function admRooms(box){const d=await adminApi('rooms');if(!d.ok)return;
+box.innerHTML='<div class="adm-box"><h3>群聊管理（'+d.rooms.length+'）</h3>'+d.rooms.map(r=>
+'<div class="adm-row"><div class="grow"><b>'+esc(r.name)+'</b> '+(r.type==='dm'?'<span class="adm-tag grey">私聊</span>':'')+
+'<br><span class="adm-sub">成员 '+r.memberCount+' · 消息 '+r.msgCount+' 条 · 创建 '+admTime(r.ts)+'</span></div>'+
+(r.type!=='dm'?'<button class="adm-btn ghost" onclick="admRenameRoom(\\''+esc(r.id)+'\\',\\''+esc(r.name)+'\\')">改名</button>':'')+
+'<button class="adm-btn ghost" onclick="admClearRoomById(\\''+esc(r.id)+'\\',\\''+esc(r.name)+'\\')">清空消息</button>'+
+(r.id!=='hall'?'<button class="adm-btn danger" onclick="admDelRoom(\\''+esc(r.id)+'\\',\\''+esc(r.name)+'\\')">删群</button>':'')+
+'</div>').join('')+'</div>'}
+async function admRenameRoom(id,old){const n=prompt('新群名',old);if(!n)return;
+const d=await adminApi('renameRoom',{room:id,name:n.trim()});if(d.ok)renderAdmin()}
+async function admClearRoomById(id,name){if(!confirm('确定清空「'+name+'」的全部消息？'))return;
+await adminApi('clearRoom',{room:id});renderAdmin()}
+async function admDelRoom(id,name){if(!confirm('确定删除群「'+name+'」？群内消息一并删除。'))return;
+await adminApi('deleteRoom',{room:id});renderAdmin()}
+async function admMoments(box){const d=await adminApi('moments');if(!d.ok)return;
+box.innerHTML='<div class="adm-box"><h3>朋友圈管理（'+d.moments.length+'）</h3>'+(d.moments.map(mo=>
+'<div class="adm-row"><div class="grow"><b>'+esc(mo.nick)+'</b> <span class="adm-sub">'+admTime(mo.ts)+' · ❤️ '+(mo.likes||[]).length+'</span><br>'+
+esc(mo.text||'[图片]')+(mo.comments||[]).map((c,i)=>
+'<br><span class="adm-sub">💬 '+esc(c.nick)+'：'+esc(c.text)+' <a href="#" onclick="admDelComment('+mo.id+','+i+');return false">删评论</a></span>').join('')+
+'</div><button class="adm-btn danger" onclick="admDelMoment('+mo.id+')">删动态</button></div>').join('')||'<p class="adm-sub">暂无动态</p>')+'</div>'}
+async function admDelMoment(id){if(!confirm('删除这条动态？'))return;await adminApi('deleteMoment',{id});renderAdmin()}
+async function admDelComment(id,idx){if(!confirm('删除这条评论？'))return;await adminApi('deleteComment',{id,index:idx});renderAdmin()}
+async function admAnnounce(box){const d=await adminApi('settings');if(!d.ok)return;
+box.innerHTML='<div class="adm-box"><h3>公告管理</h3>'+
+'<p class="adm-sub">当前公告：'+(esc(d.announcement)||'（无）')+'</p>'+
+'<textarea class="adm-search" id="annInp" rows="3" placeholder="输入公告内容">'+esc(d.announcement)+'</textarea>'+
+'<button class="adm-btn" onclick="admSetAnn()">发布 / 修改公告</button> '+
+'<button class="adm-btn ghost" onclick="admClearAnn()">清除公告</button></div>'}
+async function admSetAnn(){await adminApi('announce',{text:document.getElementById('annInp').value});alert('公告已发布');renderAdmin()}
+async function admClearAnn(){await adminApi('announce',{text:''});alert('公告已清除');renderAdmin()}
+function admSwitch(key,on,label,desc){return '<div class="adm-row"><div class="grow"><b>'+label+'</b><br><span class="adm-sub">'+desc+'</span></div>'+
+'<button class="adm-switch '+(on?'on':'')+'" onclick="admToggle(\\''+key+'\\','+(!on)+')"></button></div>'}
+async function admSettings(box){const d=await adminApi('settings');if(!d.ok)return;const st=d.settings;
+box.innerHTML='<div class="adm-box"><h3>系统设置</h3>'+
+admSwitch('googleLogin',st.googleLogin,'谷歌登录','关闭后登录页隐藏谷歌按钮')+
+admSwitch('register',st.register,'开放注册','关闭后不能注册新账号（谷歌新用户也不行）')+
+admSwitch('emailCode',st.emailCode,'邮箱验证码','关闭后邮箱改用密码注册登录，不发验证码')+
+admSwitch('maintenance',st.maintenance,'维护模式','打开后普通用户看到维护提示，管理员可从入口进入后台')+
+'</div><div class="adm-box"><h3>站点名称</h3>'+
+'<input class="adm-search" id="siteNameInp" value="'+esc(st.siteName)+'" maxlength="20">'+
+'<button class="adm-btn" onclick="admSetSiteName()">保存名称</button></div>'+
+'<div class="adm-box"><h3>修改管理员密码</h3>'+
+'<input class="adm-search" id="pwInp" type="password" placeholder="新密码">'+
+'<button class="adm-btn" onclick="admSetPw()">修改密码</button></div>'}
+async function admToggle(key,on){if(key==='maintenance'&&on&&!confirm('打开维护模式后普通用户将不能聊天，确定？'))return;
+const d=await adminApi('setSettings',{key,value:on});if(d.ok){renderAdmin();loadAuthConfig()}}
+async function admSetSiteName(){const n=document.getElementById('siteNameInp').value.trim();if(!n)return;
+const d=await adminApi('setSettings',{key:'siteName',value:n});if(d.ok){alert('已保存');loadAuthConfig();renderAdmin()}}
+async function admSetPw(){const p=document.getElementById('pwInp').value.trim();if(!p)return;
+const d=await adminApi('setPassword',{newPassword:p});if(d.ok){adminPw=p;sessionStorage.setItem('adminPw',p);alert('密码已修改')}}
+function admData(box){box.innerHTML='<div class="adm-box"><h3>数据导出</h3>'+
+'<p class="adm-sub">导出全部数据（用户、消息、群、朋友圈、设置）为 JSON 文件。文件含账号密码哈希和管理员密码，请妥善保管，不要发给别人。</p>'+
+'<button class="adm-btn" onclick="admExport()">⬇️ 导出全部数据 JSON</button></div>'+
+'<div class="adm-box"><h3>数据导入恢复</h3>'+
+'<p class="adm-sub">上传之前导出的 JSON，将覆盖现有全部数据（导入后所有用户需重新登录）。操作前建议先导出一份当前数据。</p>'+
+'<input type="file" id="admImportFile" accept=".json,application/json" style="margin-bottom:10px"><br>'+
+'<button class="adm-btn danger" onclick="admImport()">⬆️ 导入并覆盖恢复</button></div>'}
+async function admExport(){const d=await adminApi('export');if(!d.ok)return;
+const blob=new Blob([JSON.stringify(d.data,null,2)],{type:'application/json'});
+const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+a.download='feiliao-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();
+setTimeout(()=>URL.revokeObjectURL(a.href),3000);alert('已导出')}
+async function admImport(){const f=document.getElementById('admImportFile').files[0];
+if(!f)return alert('先选择要导入的 JSON 文件');
+if(!confirm('确定导入并覆盖现有全部数据？此操作不可撤销！'))return;
+if(!confirm('再次确认：现有用户、消息将被文件内容替换。'))return;
+let data;try{data=JSON.parse(await f.text())}catch(e){return alert('文件不是有效的 JSON')}
+const d=await adminApi('import',{data});
+if(d.ok){alert('导入恢复成功');loadAuthConfig();renderAdmin()}}
 load();setInterval(load,2500);
 </script></body></html>`;
 
@@ -1134,7 +1328,9 @@ function authUser(req) { const h = req.headers.authorization || '';
   if (!acc || acc.banned) return null;
   return acc; }
 function requireAuth(req, res) { const acc = authUser(req);
-  if (!acc) { json(res, 401, { error: '请先登录' }); return null; } return acc; }
+  if (!acc) { json(res, 401, { error: '请先登录' }); return null; }
+  if (db.settings.maintenance === true) { json(res, 503, { error: '站点维护中，请稍后再来', maintenance: true }); return null; }
+  return acc; }
 function classifyId(raw) { const v = String(raw || '').trim();
   if (v.includes('@')) return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) ? { kind: 'email', value: v.toLowerCase() } : null;
   const digits = v.replace(/[\s-]/g, '');
@@ -1145,6 +1341,46 @@ function findAccount(id) { return Object.values(db.accounts).find(a =>
   a.username === id.value || a.email === id.value || a.phone === id.value) || null; }
 function publicAccount(acc) { return { username: acc.username, email: acc.email || '', phone: acc.phone || '', nick: acc.nick, avatar: acc.avatar || '', created: acc.created }; }
 
+function adminSettings() { const st = db.settings;
+  return { googleLogin: st.googleLogin !== false, register: st.register !== false,
+    emailCode: st.emailCode !== false, maintenance: st.maintenance === true,
+    siteName: st.siteName || '飞聊' }; }
+function roomNameOf(id) { const r = db.rooms.find(x => x.id === id);
+  return r ? (r.type === 'dm' ? '私聊·' + r.name : r.name) : id; }
+function adminUserRow(a) {
+  return { username: a.username, nick: a.nick, email: a.email || '', phone: a.phone || '',
+    contact: a.email || a.phone || a.username,
+    method: a.googleSub ? '谷歌' : a.email ? '邮箱' : a.phone ? '手机号' : '用户名',
+    created: a.created, banned: !!a.banned,
+    msgCount: db.messages.filter(m => m.nick === a.nick).length,
+    momentCount: db.moments.filter(m => m.nick === a.nick).length,
+    lastSeen: (db.users[a.nick] || {}).lastSeen || 0 }; }
+function adminOverview() {
+  const now = Date.now(), dayMs = 86400000;
+  const startOf = ts => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const days = [];
+  for (let i = 6; i >= 0; i--) { const t0 = startOf(now - i * dayMs), t1 = t0 + dayMs;
+    const d = new Date(t0);
+    days.push({ label: (d.getMonth() + 1) + '/' + d.getDate(),
+      registers: Object.values(db.accounts).filter(a => a.created >= t0 && a.created < t1).length,
+      messages: db.messages.filter(m => m.ts >= t0 && m.ts < t1).length }); }
+  const t0 = startOf(now);
+  return { ok: true,
+    counts: { users: Object.keys(db.accounts).length,
+      todayRegister: Object.values(db.accounts).filter(a => a.created >= t0).length,
+      messages: db.messages.length,
+      todayMessages: db.messages.filter(m => m.ts >= t0).length,
+      rooms: db.rooms.filter(r => r.type !== 'dm').length,
+      moments: db.moments.length,
+      online: Object.keys(presence).filter(n => now - presence[n] < 10000).length,
+      banned: Object.values(db.accounts).filter(a => a.banned).length },
+    days,
+    recentUsers: Object.values(db.accounts).sort((a, b) => b.created - a.created).slice(0, 5).map(adminUserRow),
+    recentMessages: db.messages.slice(-10).reverse().map(m => ({ ...adminMsg(m), roomName: roomNameOf(m.room) })) }; }
+function deleteMsgs(list) { list.forEach(m => { if (m.mediaId) delete db.media[m.mediaId]; });
+  const ids = new Set(list.map(m => m.id));
+  db.messages = db.messages.filter(m => !ids.has(m.id)); }
+
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const url = u.pathname;
@@ -1153,9 +1389,14 @@ http.createServer((req, res) => {
   if (url === '/terms' || url === '/terms.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TERMS_HTML); }
   if (url === '/api/config' || url === '/api/auth/config') {
     const configured = !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
-    const enabled = db.settings.googleLogin !== false;
-    return json(res, 200, { google: configured && enabled, googleEnabled: enabled, googleConfigured: configured }); }
+    const st = adminSettings();
+    return json(res, 200, { google: configured && st.googleLogin && !st.maintenance,
+      googleEnabled: st.googleLogin, googleConfigured: configured,
+      register: st.register, emailCode: st.emailCode,
+      maintenance: st.maintenance, siteName: st.siteName }); }
   if (url === '/api/email/code' && req.method === 'POST') return body(req, d => {
+    if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
+    if (db.settings.emailCode === false) return json(res, 403, { error: '邮箱验证码已关闭，请用密码登录注册' });
     const email = String(d.email || d.identifier || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json(res, 400, { error: '邮箱格式不对' });
     const now = Date.now(), prev = emailCodes[email];
@@ -1181,6 +1422,8 @@ http.createServer((req, res) => {
     mreq.end(payload);
   });
   if (url === '/api/register' && req.method === 'POST') return body(req, d => {
+    if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
+    if (db.settings.register === false) return json(res, 403, { error: '注册已关闭，请联系管理员' });
     const id = classifyId(d.username || d.identifier || d.email || d.phone);
     const password = String(d.password || '');
     const nick = String(d.nick || '').trim().slice(0, 20);
@@ -1189,7 +1432,7 @@ http.createServer((req, res) => {
     if (!nick) return json(res, 400, { error: '昵称不能为空' });
     if (findAccount(id)) return json(res, 409, { error: id.kind === 'email' ? '邮箱已被注册' : id.kind === 'phone' ? '手机号已被注册' : '用户名已被注册' });
     if (Object.values(db.accounts).some(a => a.nick === nick)) return json(res, 409, { error: '昵称已被占用，换一个' });
-    if (id.kind === 'email' && !verifyEmailCode(id.value, d.code))
+    if (id.kind === 'email' && db.settings.emailCode !== false && !verifyEmailCode(id.value, d.code))
       return json(res, 400, { error: '邮箱验证码不对或已过期，请重新获取' });
     const salt = crypto.randomBytes(16).toString('hex');
     let username = id.kind === 'username' ? id.value : (id.kind === 'email' ? id.value.split('@')[0].replace(/[^a-z0-9_]/g, '') : 'u' + id.value.slice(-10));
@@ -1204,9 +1447,11 @@ http.createServer((req, res) => {
     json(res, 200, { ok: true, token, user: publicAccount(acc) });
   });
   if (url === '/api/login' && req.method === 'POST') return body(req, d => {
+    if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
     const id = classifyId(d.username || d.identifier || d.email || d.phone);
     const acc = id && findAccount(id);
-    if (d.code) { if (!acc || id.kind !== 'email' || !verifyEmailCode(id.value, d.code))
+    if (d.code) { if (db.settings.emailCode === false) return json(res, 403, { error: '邮箱验证码已关闭，请用密码登录' });
+      if (!acc || id.kind !== 'email' || !verifyEmailCode(id.value, d.code))
         return json(res, 401, { error: '验证码不对或已过期' }); }
     else if (!acc || !acc.hash || hashPw(String(d.password || ''), acc.salt) !== acc.hash)
       return json(res, 401, { error: '账号或密码不对' });
@@ -1215,6 +1460,8 @@ http.createServer((req, res) => {
     json(res, 200, { ok: true, token, user: publicAccount(acc) });
   });
   if (url === '/auth/google') {
+    if (db.settings.maintenance === true) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end('<meta charset="utf-8"><body style="font-family:sans-serif;text-align:center;padding:60px 20px"><h2>维护中</h2><p>站点正在维护，请稍后再来。</p><a href="/">返回飞聊</a></body>'); }
     if (db.settings.googleLogin === false) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end('<meta charset="utf-8"><body style="font-family:sans-serif;text-align:center;padding:60px 20px"><h2>谷歌登录已关闭</h2><p>管理员已关闭谷歌登录，请用邮箱或手机号登录。</p><a href="/">返回飞聊</a></body>'); }
     const cid = process.env.GOOGLE_CLIENT_ID, secret = process.env.GOOGLE_CLIENT_SECRET;
@@ -1252,6 +1499,7 @@ http.createServer((req, res) => {
             const email = String(info.email).toLowerCase();
             let acc = Object.values(db.accounts).find(a => a.googleSub === info.sub || a.email === email);
             if (acc && acc.banned) return fail('账号已被封禁');
+            if (!acc && db.settings.register === false) return fail('注册已关闭，请联系管理员');
             if (!acc) {
               let username = email.split('@')[0].replace(/[^a-z0-9_]/g, '') || 'google';
               if (username.length < 3) username = 'user' + username;
@@ -1430,23 +1678,90 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     db.moments.push(mo); if (db.moments.length > 500) db.moments.splice(0, db.moments.length - 500);
     save(); json(res, 200, { ok: true, id: mo.id });
   }); }
-  if (url === '/api/admin' && req.method === 'POST') return body(req, d => {
+  if ((url === '/api/admin' || url.startsWith('/api/admin/')) && req.method === 'POST') return body(req, d => {
     if (d.password !== db.adminPassword) return json(res, 401, { error: '管理员密码不对' });
-    if (d.action === 'state') return json(res, 200, { messages: db.messages.map(adminMsg), rooms: db.rooms.filter(r => r.type !== 'dm'),
-      accounts: Object.values(db.accounts).map(a => ({ username: a.username, email: a.email || '', phone: a.phone || '', google: !!a.googleSub, nick: a.nick, created: a.created, banned: !!a.banned,
-        lastSeen: (db.users[a.nick] || {}).lastSeen || 0 })),
-      announcement: db.announcement, banned: db.banned, settings: { googleLogin: db.settings.googleLogin !== false }, ...stats() });
-    if (d.action === 'delete') { const t = db.messages.find(m => m.id === d.id); if (t && t.mediaId) delete db.media[t.mediaId]; db.messages = db.messages.filter(m => m.id !== d.id); }
-    if (d.action === 'clear') { db.messages = []; db.media = {}; }
-    if (d.action === 'announce') db.announcement = String(d.text || '').slice(0, 200);
-    if (d.action === 'ban' && d.nick && !db.banned.includes(d.nick)) db.banned.push(d.nick);
-    if (d.action === 'unban') db.banned = db.banned.filter(b => b !== d.nick);
-    if (d.action === 'setPassword' && d.newPassword) db.adminPassword = String(d.newPassword);
-    if (d.action === 'setGoogleLogin') db.settings.googleLogin = d.enabled !== false;
-    if ((d.action === 'banAccount' || d.action === 'unbanAccount') && db.accounts[d.username]) {
-      const a = db.accounts[d.username]; a.banned = d.action === 'banAccount';
+    const action = url.startsWith('/api/admin/') ? url.slice('/api/admin/'.length) : d.action;
+    if (action === 'overview') return json(res, 200, adminOverview());
+    if (action === 'users') return json(res, 200, { ok: true,
+      users: Object.values(db.accounts).sort((a, b) => b.created - a.created).map(adminUserRow),
+      bannedNicks: db.banned });
+    if (action === 'messages') return json(res, 200, { ok: true,
+      messages: db.messages.slice().reverse().map(m => ({ ...adminMsg(m), roomName: roomNameOf(m.room) })),
+      rooms: db.rooms.map(r => ({ id: r.id, name: roomNameOf(r.id) })) });
+    if (action === 'rooms') return json(res, 200, { ok: true, rooms: db.rooms.map(r => ({
+      id: r.id, name: r.name, type: r.type || 'group', ts: r.ts || 0,
+      memberCount: r.type === 'dm' ? (r.members || []).length
+        : new Set(db.messages.filter(m => m.room === r.id).map(m => m.nick)).size,
+      msgCount: db.messages.filter(m => m.room === r.id).length })) });
+    if (action === 'moments') return json(res, 200, { ok: true,
+      moments: db.moments.slice().reverse().map(mo => ({ id: mo.id, nick: mo.nick,
+        text: mo.text || '', mediaId: mo.mediaId || '', likes: mo.likes || [],
+        comments: mo.comments || [], ts: mo.ts })) });
+    if (action === 'settings') return json(res, 200, { ok: true,
+      settings: adminSettings(), announcement: db.announcement });
+    if (action === 'state') return json(res, 200, { ok: true, ...adminOverview(),
+      messages: db.messages.map(adminMsg), rooms: db.rooms.filter(r => r.type !== 'dm'),
+      accounts: Object.values(db.accounts).map(adminUserRow),
+      announcement: db.announcement, banned: db.banned, settings: adminSettings(), ...stats() });
+    if (action === 'export') { const data = JSON.parse(JSON.stringify(db)); delete data.sessions;
+      return json(res, 200, { ok: true, data }); }
+    if (action === 'import') { const data = d.data;
+      if (!data || typeof data !== 'object' || !Array.isArray(data.messages) ||
+          !data.accounts || typeof data.accounts !== 'object' || !Array.isArray(data.rooms))
+        return json(res, 400, { error: '导入文件格式不对，需要飞聊导出的 JSON' });
+      const keepPw = db.adminPassword;
+      db = Object.assign({ messages: [], rooms: [], media: {}, moments: [], users: {},
+        accounts: {}, sessions: {}, announcement: '', banned: [], settings: {} }, data);
+      if (!db.adminPassword) db.adminPassword = keepPw;
+      db.sessions = {};
+      if (!db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
+      if (!db.media) db.media = {}; if (!db.moments) db.moments = [];
+      if (!db.users) db.users = {}; if (!db.settings) db.settings = {};
+      ['googleLogin','register','emailCode'].forEach(k => { if (typeof db.settings[k] !== 'boolean') db.settings[k] = true; });
+      if (typeof db.settings.maintenance !== 'boolean') db.settings.maintenance = false;
+      if (!db.settings.siteName) db.settings.siteName = '飞聊';
+      save(); return json(res, 200, { ok: true }); }
+    if (action === 'delete') deleteMsgs(db.messages.filter(m => m.id === d.id));
+    else if (action === 'clear') { db.messages = []; }
+    else if (action === 'clearRoom') deleteMsgs(db.messages.filter(m => (m.room || 'hall') === d.room));
+    else if (action === 'announce') db.announcement = String(d.text || '').slice(0, 200);
+    else if (action === 'ban' && d.nick && !db.banned.includes(d.nick)) db.banned.push(d.nick);
+    else if (action === 'unban') db.banned = db.banned.filter(b => b !== d.nick);
+    else if (action === 'setPassword' && d.newPassword) db.adminPassword = String(d.newPassword);
+    else if (action === 'setGoogleLogin') db.settings.googleLogin = d.enabled !== false;
+    else if (action === 'setSettings') {
+      if (['googleLogin','register','emailCode','maintenance'].includes(d.key))
+        db.settings[d.key] = d.value === true;
+      else if (d.key === 'siteName') db.settings.siteName = String(d.value || '飞聊').trim().slice(0, 20) || '飞聊';
+      else return json(res, 400, { error: '未知设置项' }); }
+    else if ((action === 'banAccount' || action === 'unbanAccount') && db.accounts[d.username]) {
+      const a = db.accounts[d.username]; a.banned = action === 'banAccount';
       if (a.banned) Object.keys(db.sessions).forEach(t => { if (db.sessions[t].username === a.username) delete db.sessions[t]; }); }
-    save(); json(res, 200, { ok: true });
+    else if (action === 'deleteAccount' && db.accounts[d.username]) {
+      const a = db.accounts[d.username];
+      Object.keys(db.sessions).forEach(t => { if (db.sessions[t].username === a.username) delete db.sessions[t]; });
+      delete db.users[a.nick]; delete db.accounts[d.username]; }
+    else if (action === 'resetNick' && db.accounts[d.username]) {
+      const a = db.accounts[d.username], nick = String(d.nick || '').trim().slice(0, 20);
+      if (!nick) return json(res, 400, { error: '昵称不能为空' });
+      if (Object.values(db.accounts).some(x => x !== a && x.nick === nick))
+        return json(res, 409, { error: '昵称已被占用' });
+      const old = a.nick; a.nick = nick;
+      db.users[nick] = { nick, avatar: a.avatar || '', lastSeen: Date.now() }; delete db.users[old];
+      db.rooms.forEach(r => { if (r.type === 'dm' && r.members)
+        r.members = r.members.map(m => m === old ? nick : m); }); }
+    else if (action === 'renameRoom') { const r = db.rooms.find(x => x.id === d.room && x.type !== 'dm');
+      const name = String(d.name || '').trim().slice(0, 20);
+      if (!r || !name) return json(res, 400, { error: '群不存在或群名为空' }); r.name = name; }
+    else if (action === 'deleteRoom') { if (d.room === 'hall') return json(res, 400, { error: '大厅不能删除' });
+      deleteMsgs(db.messages.filter(m => m.room === d.room));
+      db.rooms = db.rooms.filter(r => r.id !== d.room); }
+    else if (action === 'deleteMoment') { const mo = db.moments.find(x => x.id === d.id);
+      if (mo && mo.mediaId) delete db.media[mo.mediaId];
+      db.moments = db.moments.filter(x => x.id !== d.id); }
+    else if (action === 'deleteComment') { const mo = db.moments.find(x => x.id === d.id);
+      if (mo && mo.comments && mo.comments[d.index]) mo.comments.splice(d.index, 1); }
+    save(); json(res, 200, { ok: true, settings: adminSettings() });
   });
   res.writeHead(404); res.end('not found');
 }).listen(PORT, () => console.log('飞聊 running on port ' + PORT));
