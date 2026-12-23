@@ -1,4 +1,4 @@
-// 聊天小站 - 零依赖 Node 服务器（部署到 Altare 用）
+// 飞聊 - 零依赖 Node 服务器（部署到 Altare 用）
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -6,11 +6,11 @@ const PORT = process.env.PORT || 3000;
 const DATA = path.join(__dirname, 'data.json');
 let db = { messages: [], announcement: '', banned: [], adminPassword: 'lp888' };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA, 'utf8'))); } catch (e) {}
-if (!db.messages.length) db.messages.push({ id: 1, nick: '豆包', text: '欢迎来到聊天小站，在这里随便聊。', ts: Date.now() });
+if (!db.messages.length) db.messages.push({ id: 1, nick: '豆包', text: '欢迎来到飞聊，在这里随便聊。', ts: Date.now() });
 function save() { fs.writeFileSync(DATA, JSON.stringify(db)); }
 save();
 const HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>聊天小站</title><style>
+<title>飞聊</title><style>
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#ededed;height:100dvh;display:flex;flex-direction:column}
 header{background:#f7f7f7;padding:10px 14px;border-bottom:1px solid #ddd;display:flex;align-items:center;gap:10px}
 header b{font-size:17px;flex:1}.stats{color:#888;font-size:12px}
@@ -34,13 +34,13 @@ footer{background:#f7f7f7;border-top:1px solid #ddd;padding:8px}
 #admin input,#admin textarea{width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;margin:6px 0}
 h3{margin:20px 0 6px}
 </style></head><body>
-<header><b>聊天小站</b><span class="stats" id="stats"></span>
+<header><b>飞聊</b><span class="stats" id="stats"></span>
 <button class="ghost" onclick="copyUrl()">复制网址</button>
 <button class="ghost" onclick="openAdmin()">管理</button></header>
 <div id="announce"></div><div id="msgs"></div>
 <footer><div class="emo" id="emo"></div><div class="bar">
 <input id="inp" placeholder="说点什么…" maxlength="500"><button onclick="send()">发送</button></div></footer>
-<div id="nickBox"><div class="card"><h2>聊天小站</h2><p style="color:#888">起个昵称开始聊天</p>
+<div id="nickBox"><div class="card"><h2>飞聊</h2><p style="color:#888">起个昵称开始聊天</p>
 <input id="nickInp" value="lp" maxlength="20"><button style="width:100%" onclick="setNick()">进入聊天</button></div></div>
 <div id="admin"><button class="ghost" onclick="document.getElementById('admin').style.display='none'">← 返回聊天</button>
 <h2>管理员后台</h2><div id="adminBody"></div></div>
@@ -125,4 +125,4 @@ http.createServer((req, res) => {
     save(); json(res, 200, { ok: true });
   });
   res.writeHead(404); res.end('not found');
-}).listen(PORT, () => console.log('聊天小站 running on port ' + PORT));
+}).listen(PORT, () => console.log('飞聊 running on port ' + PORT));
