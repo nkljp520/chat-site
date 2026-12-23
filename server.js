@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const https = require('https');
 const PORT = process.env.PORT || 3000;
 const DATA = path.join(__dirname, 'data.json');
-let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', settings: { googleLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
+let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', settings: { googleLogin: true, githubLogin: true, microsoftLogin: true, passwordLogin: true, phoneLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA, 'utf8'))); } catch (e) {}
 if (!db.adminPassword || db.adminPassword === 'lp888') db.adminPassword = 'wang123';
 if (!db.rooms || !db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
@@ -17,7 +17,7 @@ if (!db.users) db.users = {};
 if (!db.accounts) db.accounts = {};
 if (!db.sessions) db.sessions = {};
 if (!db.settings || typeof db.settings !== 'object') db.settings = {};
-['googleLogin','register','emailCode','captcha'].forEach(k=>{ if (typeof db.settings[k] !== 'boolean') db.settings[k] = true; });
+['googleLogin','githubLogin','microsoftLogin','passwordLogin','phoneLogin','register','emailCode','captcha'].forEach(k=>{ if (typeof db.settings[k] !== 'boolean') db.settings[k] = true; });
 if (typeof db.settings.maintenance !== 'boolean') db.settings.maintenance = false;
 if (!db.settings.siteName) db.settings.siteName = '飞聊';
 db.messages.forEach(m => { if (!m.room) m.room = 'hall'; if (!m.type) m.type = 'text'; });
@@ -28,6 +28,7 @@ save();
 const signals = {}; // nick -> [event]
 const presence = {}; // nick -> ts
 const googleStates = {};
+const oauthStates = { github: {}, microsoft: {} };
 const emailCodes = {}; // email -> {hash, exp, attempts, lastSent}
 // 返回 ok / format / none（未获取或已失效）/ expired（已过期）/ wrong（输错）/ toomany（错太多次）
 function verifyEmailCode(email, code) {
@@ -649,6 +650,14 @@ font-family:Roboto,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font
 box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 #authBox .auth-google:hover{background:#f8f9fa;box-shadow:0 1px 2px rgba(60,64,67,.18)}
 #authBox .auth-google:active{background:#f1f3f4;transform:none}
+#authBox .auth-oauth{width:100%;min-height:44px;padding:11px 12px;margin-top:10px;border-radius:4px;
+font-size:15px;font-weight:500;letter-spacing:.25px;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+#authBox .auth-github{background:#24292f;color:#fff;border:1px solid #24292f}
+#authBox .auth-github:hover{background:#32383f}
+#authBox .auth-github:active{background:#1b1f24;transform:none}
+#authBox .auth-microsoft{background:#fff;color:#3c4043;border:1px solid #dadce0}
+#authBox .auth-microsoft:hover{background:#f8f9fa;box-shadow:0 1px 2px rgba(60,64,67,.18)}
+#authBox .auth-microsoft:active{background:#f1f3f4;transform:none}
 #authBox .auth-note{color:#b2b2b2;font-size:12px;line-height:1.7;margin:22px 0 0;text-align:left}
 #authBox .auth-agree{display:none;align-items:flex-start;gap:8px;color:#888;font-size:12px;line-height:1.6;margin:16px 0 0;text-align:left}
 #authBox .auth-agree input{width:auto;margin-top:2px;accent-color:#07c160}
@@ -745,6 +754,8 @@ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 <button id="authSubmit" onclick="submitAuth()">登录</button>
 <div class="auth-divider" id="authDivider">其他登录方式</div>
 <button class="auth-google" id="googleBtn" onclick="googleLogin()"><svg width="19" height="19" viewBox="0 0 48 48" aria-hidden="true" style="vertical-align:-3px;margin-right:10px"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>使用 Google 账号登录</button>
+<button class="auth-oauth auth-github" id="githubBtn" onclick="oauthLogin('github')"><svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-4px;margin-right:10px"><path fill="#fff" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>使用 GitHub 账号登录</button>
+<button class="auth-oauth auth-microsoft" id="microsoftBtn" onclick="oauthLogin('microsoft')"><svg width="19" height="19" viewBox="0 0 23 23" aria-hidden="true" style="vertical-align:-3px;margin-right:10px"><rect x="1" y="1" width="10" height="10" fill="#f25022"/><rect x="12" y="1" width="10" height="10" fill="#7fba00"/><rect x="1" y="12" width="10" height="10" fill="#00a4ef"/><rect x="12" y="12" width="10" height="10" fill="#ffb900"/></svg>使用 Microsoft 账号登录</button>
 <p class="auth-note" id="authNote">密码登录：邮箱/手机号/用户名+密码。也可以切换验证码登录（仅邮箱）。没账号？点上面「注册」。</p>
 <label class="auth-agree" id="authAgree"><input type="checkbox" id="agreeCheck"><span>注册即表示同意<a href="/terms" target="_blank">《服务条款》</a>和<a href="/privacy" target="_blank">《隐私政策》</a></span></label>
 <p class="auth-policy"><a href="/privacy" target="_blank">隐私政策</a> · <a href="/terms" target="_blank">服务条款</a> · <a href="#" onclick="openAdmin();return false">管理员入口</a></p>
@@ -889,23 +900,33 @@ handle.addEventListener('pointerup',endDrag);
 handle.addEventListener('pointercancel',endDrag)})();
 function loginMode(m){loginMethod=m;syncAuthCodeRow()}
 function syncAuthCodeRow(){const codeOff=siteCfg.emailCode===false;
+const passOff=siteCfg.passwordLogin===false;
+const phoneOff=siteCfg.phoneLogin===false;
+if(passOff&&!codeOff)loginMethod='code';
 if(codeOff)loginMethod='password';
 const codeLogin=authTab==='login'&&loginMethod==='code'&&!codeOff;
+const noLocalLogin=authTab==='login'&&passOff&&codeOff;
 const show=(authTab==='register'&&!codeOff)||codeLogin;
 document.getElementById('authCodeRow').style.display=show?'':'none';
 if(!show)document.getElementById('authCode').value='';
-document.getElementById('loginMethod').style.display=authTab==='login'?'':'none';
+document.getElementById('loginMethod').style.display=(authTab==='login'&&!noLocalLogin)?'':'none';
 document.getElementById('loginByPassword').className=loginMethod==='password'?'':'ghost';
 document.getElementById('loginByCode').className=loginMethod==='code'?'':'ghost';
+document.getElementById('loginByPassword').style.display=passOff?'none':'';
 document.getElementById('loginByCode').style.display=codeOff?'none':'';
-document.getElementById('authPass').style.display=codeLogin?'none':'';
-document.getElementById('authUser').placeholder=codeLogin?'邮箱（验证码登录仅支持邮箱）':'邮箱 / 手机号 / 用户名';
+document.getElementById('authUser').style.display=noLocalLogin?'none':'';
+document.getElementById('authPass').style.display=(codeLogin||noLocalLogin)?'none':'';
+document.getElementById('authSubmit').style.display=noLocalLogin?'none':'';
+document.getElementById('authUser').placeholder=codeLogin?'邮箱（验证码登录仅支持邮箱）':
+(phoneOff?'邮箱 / 用户名':'邮箱 / 手机号 / 用户名');
 document.getElementById('authCode').placeholder=authTab==='register'?'邮箱验证码（6位数字，邮箱注册必填）':'邮箱验证码（6位数字）';
+const phoneTxt=phoneOff?'':'手机号';
 document.getElementById('authNote').textContent=authTab==='register'?
-(codeOff?'邮箱/手机号+密码注册。已有账号？点上面「登录」。':
-'邮箱注册需填邮箱验证码；手机号为手机号+密码注册，不发短信验证码。已有账号？点上面「登录」。'):
-(codeLogin?'验证码登录仅支持邮箱：填邮箱点获取验证码（手机号没有短信验证码，请用密码登录）。没账号？点上面「注册」。':
-'密码登录：邮箱/手机号/用户名+密码。也可以切换验证码登录（仅邮箱）。没账号？点上面「注册」。')}
+(codeOff?('邮箱'+(phoneOff?'':'/手机号')+' +密码注册。已有账号？点上面「登录」。').replace(' +','+'):
+'邮箱注册需填邮箱验证码；'+(phoneOff?'手机号注册已关闭。':'手机号为手机号+密码注册，不发短信验证码。')+'已有账号？点上面「登录」。'):
+(noLocalLogin?'密码和验证码登录已关闭，请用下方第三方账号登录。没账号？点上面「注册」。':
+codeLogin?'验证码登录仅支持邮箱：填邮箱点获取验证码'+(phoneOff?'。': '（手机号没有短信验证码，请用密码登录）。')+'没账号？点上面「注册」。':
+'密码登录：邮箱'+(phoneOff?'':'/手机号')+'/用户名+密码。'+(codeOff?'':'也可以切换验证码登录（仅邮箱）。')+'没账号？点上面「注册」。')}
 function authMode(m){authTab=m;
 document.getElementById('authNick').style.display=m==='register'?'block':'none';
 document.getElementById('authSubmit').textContent=m==='register'?'注册并进入':'登录';
@@ -922,6 +943,8 @@ const u=document.getElementById('authUser').value.trim().toLowerCase();
 const pw=document.getElementById('authPass').value;
 const codeLogin=authTab==='login'&&loginMethod==='code';
 if(codeLogin&&u.indexOf('@')<0)return alert('验证码登录仅支持邮箱，请填邮箱或切换密码登录');
+if(authTab==='login'&&!codeLogin&&siteCfg.passwordLogin===false)return alert('密码登录已关闭，请用验证码或第三方账号登录');
+if(siteCfg.phoneLogin===false&&/^\\+?\\d{7,15}$/.test(u.replace(/[\\s-]/g,'')))return alert('手机号注册/登录已关闭，请用邮箱或用户名');
 const body={username:u,password:pw};
 if(authTab==='register')body.nick=document.getElementById('authNick').value.trim();
 if(authTab==='register'||codeLogin){const code=document.getElementById('authCode').value.trim();
@@ -958,7 +981,10 @@ catch(e){alert('网络连接失败，请检查网络后重试')}}
 async function loadAuthConfig(){try{const r=await fetch('/api/config');const d=await r.json();siteCfg=d;
 const off=d.googleEnabled===false;
 document.getElementById('googleBtn').style.display=off?'none':'';
-document.getElementById('authDivider').style.display=off?'none':'';
+document.getElementById('githubBtn').style.display=d.githubEnabled===false?'none':'';
+document.getElementById('microsoftBtn').style.display=d.microsoftEnabled===false?'none':'';
+document.getElementById('authDivider').style.display=
+(off&&d.githubEnabled===false&&d.microsoftEnabled===false)?'none':'';
 if(d.siteName){document.title=d.siteName;document.getElementById('authTitle').textContent=d.siteName;
 if(view!=='chat'&&view!=='moments')document.getElementById('headerTitle').textContent=d.siteName}
 const regOff=d.register===false;
@@ -973,6 +999,11 @@ async function googleLogin(){try{const r=await fetch('/api/config');const d=awai
 if(d.googleEnabled===false)return alert('谷歌登录已关闭，请用邮箱或手机号登录');
 if(!d.google)return alert('谷歌登录待配置，请先用邮箱或手机号登录');
 location.href='/auth/google'}catch(e){alert('谷歌登录待配置，请先用邮箱或手机号登录')}}
+async function oauthLogin(provider){const names={github:'GitHub',microsoft:'微软'};
+try{const r=await fetch('/api/config');const d=await r.json();
+if(d[provider+'Enabled']===false)return alert(names[provider]+'登录已关闭，请用其他方式登录');
+if(!d[provider])return alert(names[provider]+'登录待配置，请先用其他方式登录');
+location.href='/auth/'+provider}catch(e){alert(names[provider]+'登录待配置，请先用其他方式登录')}}
 async function initAuth(){const m=location.hash.match(/token=([a-f0-9]+)/);
 if(m){token=m[1];localStorage.setItem('feiliaoToken',token);history.replaceState(null,'','/')}
 if(!token){openModal('authBox');renderHeaderSub();return}
@@ -1470,9 +1501,13 @@ function admSwitch(key,on,label,desc){return '<div class="adm-row"><div class="g
 '<button class="adm-switch '+(on?'on':'')+'" onclick="admToggle(\\''+key+'\\','+(!on)+')"></button></div>'}
 async function admSettings(box){const d=await adminApi('settings');if(!d.ok)return;const st=d.settings;
 box.innerHTML='<div class="adm-box"><h3>系统设置</h3>'+
-admSwitch('googleLogin',st.googleLogin,'谷歌登录','关闭后登录页隐藏谷歌按钮')+
-admSwitch('register',st.register,'开放注册','关闭后不能注册新账号（谷歌新用户也不行）')+
-admSwitch('emailCode',st.emailCode,'邮箱验证码','关闭后邮箱注册不用验证码、不能用验证码登录（只能密码登录）')+
+admSwitch('googleLogin',st.googleLogin,'谷歌登录','关闭后登录页隐藏谷歌按钮，接口拦截')+
+admSwitch('githubLogin',st.githubLogin,'GitHub 登录','关闭后登录页隐藏 GitHub 按钮，接口拦截')+
+admSwitch('microsoftLogin',st.microsoftLogin,'微软登录','关闭后登录页隐藏微软按钮，接口拦截')+
+admSwitch('passwordLogin',st.passwordLogin,'密码登录','关闭后隐藏密码登录切换，只能用验证码/第三方登录')+
+admSwitch('phoneLogin',st.phoneLogin,'手机号注册/登录','关闭后不能用手机号注册或登录（邮箱/用户名不受影响）')+
+admSwitch('register',st.register,'开放注册','关闭后不能注册新账号（谷歌/GitHub/微软新用户也不行，已有账号可登录）')+
+admSwitch('emailCode',st.emailCode,'邮箱验证码登录','关闭后隐藏验证码登录，邮箱注册不用验证码')+
 admSwitch('captcha',st.captcha,'防人机滑块','关闭后获取邮箱验证码不再需要图片滑块验证')+
 admSwitch('maintenance',st.maintenance,'维护模式','打开后普通用户看到维护提示，管理员可从入口进入后台')+
 '</div><div class="adm-box"><h3>站点名称</h3>'+
@@ -1525,6 +1560,7 @@ const PRIVACY_HTML = policyPage('隐私政策',
   '<p>飞聊是一个个人运营的聊天网站（以下简称「本站」）。本站尊重并保护你的隐私，本政策说明本站收集哪些信息、如何使用，以及你有哪些权利。使用本站即表示你同意本政策。</p>' +
   '<h2>一、收集的信息</h2><ul>' +
   '<li>账号信息：注册时填写的邮箱、手机号、昵称、头像，以及加密保存的密码（本站只保存加盐哈希，不保存明文密码）。</li>' +
+  '<li>第三方登录信息：使用 GitHub 或 Microsoft 账号登录时，本站只从对方获取你的邮箱、昵称和头像（GitHub 含公开资料），用于创建或登录账号，不获取你的第三方密码。</li>' +
   '<li>谷歌登录信息：使用 Google 账号登录时，本站只从谷歌获取你的邮箱、昵称和头像，用于创建或登录账号，不获取你的谷歌密码，也不访问你的邮件、云盘等其他谷歌数据。</li>' +
   '<li>聊天内容：你发送的文字、图片、视频、语音、文件、位置和朋友圈动态，用于向聊天对象展示和保存聊天记录。</li>' +
   '<li>设备与日志信息：为保障服务运行和安全，本站服务器可能记录访问时间、浏览器类型等基本日志。</li></ul>' +
@@ -1616,7 +1652,9 @@ function findAccount(id) { return Object.values(db.accounts).find(a =>
 function publicAccount(acc) { return { username: acc.username, email: acc.email || '', phone: acc.phone || '', nick: acc.nick, avatar: acc.avatar || '', created: acc.created }; }
 
 function adminSettings() { const st = db.settings;
-  return { googleLogin: st.googleLogin !== false, register: st.register !== false,
+  return { googleLogin: st.googleLogin !== false, githubLogin: st.githubLogin !== false,
+    microsoftLogin: st.microsoftLogin !== false, passwordLogin: st.passwordLogin !== false,
+    phoneLogin: st.phoneLogin !== false, register: st.register !== false,
     emailCode: st.emailCode !== false, captcha: st.captcha !== false, maintenance: st.maintenance === true,
     siteName: st.siteName || '飞聊' }; }
 function roomNameOf(id) { const r = db.rooms.find(x => x.id === id);
@@ -1624,7 +1662,7 @@ function roomNameOf(id) { const r = db.rooms.find(x => x.id === id);
 function adminUserRow(a) {
   return { username: a.username, nick: a.nick, email: a.email || '', phone: a.phone || '',
     contact: a.email || a.phone || a.username,
-    method: a.googleSub ? '谷歌' : a.email ? '邮箱' : a.phone ? '手机号' : '用户名',
+    method: a.googleSub ? '谷歌' : a.githubId ? 'GitHub' : a.microsoftSub ? '微软' : a.email ? '邮箱' : a.phone ? '手机号' : '用户名',
     created: a.created, banned: !!a.banned,
     msgCount: db.messages.filter(m => m.nick === a.nick).length,
     momentCount: db.moments.filter(m => m.nick === a.nick).length,
@@ -1655,6 +1693,140 @@ function deleteMsgs(list) { list.forEach(m => { if (m.mediaId) delete db.media[m
   const ids = new Set(list.map(m => m.id));
   db.messages = db.messages.filter(m => !ids.has(m.id)); }
 
+
+// GitHub / 微软 OAuth（仿谷歌；*_BASE_URL 环境变量可覆盖官方地址，便于本地 mock 测试）
+const OAUTH_PROVIDERS = {
+  github: { label: 'GitHub', setting: 'githubLogin', idField: 'githubId',
+    clientId: () => process.env.GITHUB_CLIENT_ID, clientSecret: () => process.env.GITHUB_CLIENT_SECRET,
+    redirect: () => process.env.GITHUB_REDIRECT_URI || 'https://lh8.cc.cd/auth/github/callback',
+    authorizeUrl: state => (process.env.GITHUB_OAUTH_BASE_URL || 'https://github.com') +
+      '/login/oauth/authorize?' + new URLSearchParams({ client_id: process.env.GITHUB_CLIENT_ID,
+        redirect_uri: OAUTH_PROVIDERS.github.redirect(), scope: 'read:user user:email', state }) },
+  microsoft: { label: '微软', setting: 'microsoftLogin', idField: 'microsoftSub',
+    clientId: () => process.env.MICROSOFT_CLIENT_ID, clientSecret: () => process.env.MICROSOFT_CLIENT_SECRET,
+    redirect: () => process.env.MICROSOFT_REDIRECT_URI || 'https://lh8.cc.cd/auth/microsoft/callback',
+    authorizeUrl: state => (process.env.MICROSOFT_OAUTH_BASE_URL || 'https://login.microsoftonline.com') +
+      '/common/oauth2/v2.0/authorize?' + new URLSearchParams({ client_id: process.env.MICROSOFT_CLIENT_ID,
+        response_type: 'code', redirect_uri: OAUTH_PROVIDERS.microsoft.redirect(),
+        scope: 'openid email profile', state, prompt: 'select_account' }) }
+};
+function oauthPage(res, title, msg) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end('<meta charset="utf-8"><body style="font-family:sans-serif;text-align:center;padding:60px 20px"><h2>' +
+    title + '</h2><p>' + msg + '</p><a href="/">返回飞聊</a></body>'); }
+function httpsJson(method, urlStr, headers, payload) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(urlStr);
+    const lib = u.protocol === 'http:' ? http : https;
+    const req = lib.request({ hostname: u.hostname, port: u.port || undefined,
+      path: u.pathname + u.search, method, headers }, r => {
+      let data = ''; r.on('data', c => data += c); r.on('end', () => {
+        let parsed = null; try { parsed = JSON.parse(data); } catch (e) {}
+        resolve({ status: r.statusCode, data: parsed }); });
+    });
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+function finishOAuthLogin(res, provider, profile) {
+  const cfg = OAUTH_PROVIDERS[provider];
+  const fail = msg => oauthPage(res, cfg.label + '登录失败', msg);
+  const email = String(profile.email || '').trim().toLowerCase();
+  let acc = Object.values(db.accounts).find(a =>
+    String(a[cfg.idField] || '') === String(profile.id) || (email && a.email === email));
+  if (acc && acc.banned) return fail('账号已被封禁');
+  if (!acc && db.settings.register === false) return fail('注册已关闭，请联系管理员');
+  if (!acc) {
+    let username = String(profile.usernameHint || (email ? email.split('@')[0] : provider))
+      .toLowerCase().replace(/[^a-z0-9_]/g, '') || provider;
+    if (username.length < 3) username = 'user' + username;
+    let base = username, n = 1; while (db.accounts[username]) username = base + (++n);
+    let nick = String(profile.nick || username).trim().slice(0, 20) || username;
+    if (Object.values(db.accounts).some(a => a.nick === nick))
+      nick = (nick + Math.floor(Math.random() * 900 + 100)).slice(0, 20);
+    acc = { username, email, phone: '', salt: '', hash: '', nick,
+      avatar: profile.avatar || '', created: Date.now(), banned: false };
+    acc[cfg.idField] = String(profile.id);
+    db.accounts[username] = acc;
+  } else {
+    acc[cfg.idField] = String(profile.id);
+    if (!acc.email && email) acc.email = email;
+    if (!acc.avatar && profile.avatar) acc.avatar = profile.avatar;
+  }
+  db.users[acc.nick] = { nick: acc.nick, avatar: acc.avatar || '', lastSeen: Date.now() };
+  const token = makeToken(acc.username);
+  res.writeHead(302, { Location: '/#token=' + token }); res.end();
+}
+async function oauthCallback(provider, u, res) {
+  const cfg = OAUTH_PROVIDERS[provider];
+  const fail = msg => oauthPage(res, cfg.label + '登录失败', msg);
+  if (db.settings.maintenance === true) return fail('站点维护中，请稍后再来');
+  if (db.settings[cfg.setting] === false) return fail(cfg.label + '登录已关闭');
+  if (!cfg.clientId() || !cfg.clientSecret()) return fail(cfg.label + '登录待配置');
+  const code = u.searchParams.get('code'), state = u.searchParams.get('state');
+  const stateTs = state && oauthStates[provider][state];
+  if (!code || !stateTs || Date.now() - stateTs > 10 * 60 * 1000) return fail('验证状态不对，请重试');
+  delete oauthStates[provider][state];
+  try {
+    if (provider === 'github') {
+      const payload = JSON.stringify({ client_id: cfg.clientId(), client_secret: cfg.clientSecret(),
+        code, redirect_uri: cfg.redirect() });
+      const tok = await httpsJson('POST',
+        (process.env.GITHUB_OAUTH_BASE_URL || 'https://github.com') + '/login/oauth/access_token',
+        { 'Content-Type': 'application/json', Accept: 'application/json',
+          'User-Agent': 'feiliao', 'Content-Length': Buffer.byteLength(payload) }, payload);
+      if (!tok.data || !tok.data.access_token) return fail('换取 GitHub 令牌失败');
+      const authH = { Authorization: 'Bearer ' + tok.data.access_token,
+        Accept: 'application/vnd.github+json', 'User-Agent': 'feiliao' };
+      const apiBase = process.env.GITHUB_API_BASE_URL || 'https://api.github.com';
+      const me = await httpsJson('GET', apiBase + '/user', authH);
+      if (!me.data || !me.data.id) return fail('读取 GitHub 资料失败');
+      let email = me.data.email || '';
+      if (!email) {
+        const emails = await httpsJson('GET', apiBase + '/user/emails', authH);
+        if (Array.isArray(emails.data) && emails.data.length) {
+          const pick = emails.data.find(e => e.primary && e.verified) ||
+            emails.data.find(e => e.primary) || emails.data.find(e => e.verified) || emails.data[0];
+          email = pick.email || '';
+        }
+      }
+      return finishOAuthLogin(res, provider, { id: me.data.id, email,
+        nick: me.data.name || me.data.login, avatar: me.data.avatar_url || '',
+        usernameHint: me.data.login });
+    }
+    const payload = new URLSearchParams({ client_id: cfg.clientId(), client_secret: cfg.clientSecret(),
+      code, redirect_uri: cfg.redirect(), grant_type: 'authorization_code',
+      scope: 'openid email profile' }).toString();
+    const tok = await httpsJson('POST',
+      (process.env.MICROSOFT_OAUTH_BASE_URL || 'https://login.microsoftonline.com') + '/common/oauth2/v2.0/token',
+      { 'Content-Type': 'application/x-www-form-urlencoded',
+        'Content-Length': Buffer.byteLength(payload) }, payload);
+    if (!tok.data || !tok.data.access_token) return fail('换取微软令牌失败');
+    const me = await httpsJson('GET',
+      (process.env.MICROSOFT_GRAPH_BASE_URL || 'https://graph.microsoft.com') + '/v1.0/me',
+      { Authorization: 'Bearer ' + tok.data.access_token });
+    if (!me.data || !me.data.id) return fail('读取微软资料失败');
+    const email = me.data.mail || (String(me.data.userPrincipalName || '').includes('@')
+      ? me.data.userPrincipalName : '');
+    return finishOAuthLogin(res, provider, { id: me.data.id, email,
+      nick: me.data.displayName || (email ? email.split('@')[0] : '微软用户'), avatar: '',
+      usernameHint: email ? email.split('@')[0] : 'ms' + String(me.data.id).slice(0, 10) });
+  } catch (e) { return fail('连接' + cfg.label + '失败，请稍后再试'); }
+}
+function oauthStart(provider, res) {
+  const cfg = OAUTH_PROVIDERS[provider];
+  if (db.settings.maintenance === true) return oauthPage(res, '维护中', '站点正在维护，请稍后再来。');
+  if (db.settings[cfg.setting] === false)
+    return oauthPage(res, cfg.label + '登录已关闭', '管理员已关闭' + cfg.label + '登录，请用其他方式登录。');
+  if (!cfg.clientId() || !cfg.clientSecret())
+    return oauthPage(res, cfg.label + '登录待配置',
+      '管理员配置 ' + cfg.label + ' OAuth 后即可使用，请先用其他方式登录。');
+  const state = crypto.randomBytes(16).toString('hex');
+  oauthStates[provider][state] = Date.now();
+  res.writeHead(302, { Location: cfg.authorizeUrl(state) });
+  return res.end();
+}
+
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const url = u.pathname;
@@ -1663,9 +1835,16 @@ http.createServer((req, res) => {
   if (url === '/terms' || url === '/terms.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TERMS_HTML); }
   if (url === '/api/config' || url === '/api/auth/config') {
     const configured = !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+    const ghConfigured = !!(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET);
+    const msConfigured = !!(process.env.MICROSOFT_CLIENT_ID && process.env.MICROSOFT_CLIENT_SECRET);
     const st = adminSettings();
     return json(res, 200, { google: configured && st.googleLogin && !st.maintenance,
       googleEnabled: st.googleLogin, googleConfigured: configured,
+      github: ghConfigured && st.githubLogin && !st.maintenance,
+      githubEnabled: st.githubLogin, githubConfigured: ghConfigured,
+      microsoft: msConfigured && st.microsoftLogin && !st.maintenance,
+      microsoftEnabled: st.microsoftLogin, microsoftConfigured: msConfigured,
+      passwordLogin: st.passwordLogin, phoneLogin: st.phoneLogin,
       register: st.register, emailCode: st.emailCode, captcha: st.captcha,
       maintenance: st.maintenance, siteName: st.siteName }); }
   if (url === '/api/captcha/slider' && req.method === 'GET') {
@@ -1721,6 +1900,8 @@ http.createServer((req, res) => {
     const password = String(d.password || '');
     const nick = String(d.nick || '').trim().slice(0, 20);
     if (!id) return json(res, 400, { error: '请输入正确的邮箱、手机号或用户名（3-20位字母/数字）' });
+    if (id.kind === 'phone' && db.settings.phoneLogin === false)
+      return json(res, 403, { error: '手机号注册已关闭，请用邮箱或用户名注册' });
     if (password.length < 6) return json(res, 400, { error: '密码至少6位' });
     if (!nick) return json(res, 400, { error: '昵称不能为空' });
     if (findAccount(id)) return json(res, 409, { error: id.kind === 'email' ? '邮箱已被注册' : id.kind === 'phone' ? '手机号已被注册' : '用户名已被注册' });
@@ -1742,7 +1923,11 @@ http.createServer((req, res) => {
   });
   if (url === '/api/login' && req.method === 'POST') return body(req, d => {
     if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
+    if (db.settings.passwordLogin === false)
+      return json(res, 403, { error: '密码登录已关闭，请用验证码或第三方账号登录' });
     const id = classifyId(d.username || d.identifier || d.email || d.phone);
+    if (id && id.kind === 'phone' && db.settings.phoneLogin === false)
+      return json(res, 403, { error: '手机号登录已关闭，请用邮箱或用户名登录' });
     const acc = id && findAccount(id);
     if (!acc || !acc.hash || hashPw(String(d.password || ''), acc.salt) !== acc.hash)
       return json(res, 401, { error: '账号或密码不对' });
@@ -1764,6 +1949,10 @@ http.createServer((req, res) => {
     const token = makeToken(acc.username);
     json(res, 200, { ok: true, token, user: publicAccount(acc) });
   });
+  if (url === '/auth/github') return oauthStart('github', res);
+  if (url === '/auth/github/callback') return oauthCallback('github', u, res);
+  if (url === '/auth/microsoft') return oauthStart('microsoft', res);
+  if (url === '/auth/microsoft/callback') return oauthCallback('microsoft', u, res);
   if (url === '/auth/google') {
     if (db.settings.maintenance === true) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end('<meta charset="utf-8"><body style="font-family:sans-serif;text-align:center;padding:60px 20px"><h2>维护中</h2><p>站点正在维护，请稍后再来。</p><a href="/">返回飞聊</a></body>'); }
@@ -2023,7 +2212,7 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
       if (!db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
       if (!db.media) db.media = {}; if (!db.moments) db.moments = [];
       if (!db.users) db.users = {}; if (!db.settings) db.settings = {};
-      ['googleLogin','register','emailCode','captcha'].forEach(k => { if (typeof db.settings[k] !== 'boolean') db.settings[k] = true; });
+      ['googleLogin','githubLogin','microsoftLogin','passwordLogin','phoneLogin','register','emailCode','captcha'].forEach(k => { if (typeof db.settings[k] !== 'boolean') db.settings[k] = true; });
       if (typeof db.settings.maintenance !== 'boolean') db.settings.maintenance = false;
       if (!db.settings.siteName) db.settings.siteName = '飞聊';
       save(); return json(res, 200, { ok: true }); }
@@ -2035,8 +2224,10 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     else if (action === 'unban') db.banned = db.banned.filter(b => b !== d.nick);
     else if (action === 'setPassword' && d.newPassword) db.adminPassword = String(d.newPassword);
     else if (action === 'setGoogleLogin') db.settings.googleLogin = d.enabled !== false;
+    else if (action === 'setGithubLogin') db.settings.githubLogin = d.enabled !== false;
+    else if (action === 'setMicrosoftLogin') db.settings.microsoftLogin = d.enabled !== false;
     else if (action === 'setSettings') {
-      if (['googleLogin','register','emailCode','captcha','maintenance'].includes(d.key))
+      if (['googleLogin','githubLogin','microsoftLogin','passwordLogin','phoneLogin','register','emailCode','captcha','maintenance'].includes(d.key))
         db.settings[d.key] = d.value === true;
       else if (d.key === 'siteName') db.settings.siteName = String(d.value || '飞聊').trim().slice(0, 20) || '飞聊';
       else return json(res, 400, { error: '未知设置项' }); }
