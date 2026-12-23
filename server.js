@@ -35,8 +35,8 @@ function pushSignal(to, ev) { if (!signals[to]) signals[to] = []; signals[to].pu
 
 const HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>飞聊</title>
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#0bb39a">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1220">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f7f7">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1e1e1e">
 <style>
 :root{
 --brand1:#06b6d4;--brand2:#10b981;--brand:linear-gradient(120deg,var(--brand1),var(--brand2));
@@ -305,6 +305,159 @@ box-shadow:var(--glass-shadow);backdrop-filter:blur(18px) saturate(175%);-webkit
 #remoteVideo{width:100%;max-height:46dvh;border-radius:18px;background:#000;object-fit:cover}
 #localVideo{position:absolute;right:10px;bottom:10px;width:92px;border-radius:12px;border:2px solid #fff;background:#000}
 .pinmark{font-size:11px;color:#e0a100}
+
+/* ===== 全局微信风（覆盖液态玻璃；登录/注册页在下方单独定义，不受影响） ===== */
+:root{--brand:#07c160;--brand1:#07c160;--brand2:#07c160;
+--bg:#ededed;--surface:#ffffff;--surface2:#f7f7f7;--text:#191919;--muted:#888888;--border:#e5e5e5;
+--bubble:#ffffff;--bubble-me:#95ec69;--input:#ffffff;
+--shadow:none;--shadow-lg:0 8px 30px rgba(0,0,0,.18);
+--announce-bg:#fef6e0;--announce-text:#9a7b1e;
+--glass:#ffffff;--glass-strong:#ffffff;--glass-edge:#e5e5e5;--glass-shadow:none}
+@media (prefers-color-scheme:dark){:root{
+--bg:#111111;--surface:#1c1c1c;--surface2:#232323;--text:#e8e8e8;--muted:#8a8a8a;--border:#2e2e2e;
+--bubble:#2c2c2c;--bubble-me:#95ec69;--input:#2c2c2c;
+--shadow:none;--shadow-lg:0 8px 30px rgba(0,0,0,.6);
+--announce-bg:#2c270f;--announce-text:#f0d47a;
+--glass:#1c1c1c;--glass-strong:#1c1c1c;--glass-edge:#2e2e2e;--glass-shadow:none}}
+*{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+body{background:var(--bg)}
+body::before,body::after{display:none}
+/* 顶栏 */
+header{background:var(--surface2);color:var(--text);border-bottom:1px solid var(--border);box-shadow:none}
+.logo{background:#07c160;color:#fff;border:0;border-radius:8px;box-shadow:none}
+.brand b{font-size:17px;letter-spacing:0;font-weight:600}
+.stats{color:var(--muted)}
+header button.ghost{background:transparent;color:var(--text);border:0;box-shadow:none;font-size:15px}
+/* 按钮 */
+button{background:#07c160;border-radius:6px;box-shadow:none;font-weight:500}
+button:active{transform:none;filter:none;background:#06ad56}
+button.ghost{background:var(--surface);color:var(--text);border:1px solid var(--border);box-shadow:none}
+button.ghost:active{background:var(--surface2)}
+button.danger{background:#fa5151;box-shadow:none}
+button.danger:active{background:#e64340}
+/* 公告 */
+#announce{background:var(--announce-bg);color:var(--announce-text);border-bottom:1px solid var(--border);
+border-radius:0!important;margin:0 0 8px!important}
+/* 聊天区 */
+#msgs{background:var(--bg)}
+.row{margin:12px 0}
+.av{width:40px;height:40px;border-radius:6px;border:0;box-shadow:none;background:#07c160}
+.bub{background:var(--bubble);color:var(--text);border:0;border-radius:6px;box-shadow:none;padding:10px 12px}
+.me .bub{background:#95ec69;color:#191919;border:0;border-radius:6px;box-shadow:none}
+.bub img,.bub video{border-radius:6px}
+.meta{color:var(--muted)}
+.sysrow{width:fit-content;margin:12px auto;padding:2px 9px;border-radius:4px;background:#d5d5d5;color:#fff;font-size:11px}
+@media (prefers-color-scheme:dark){.sysrow{background:#3a3a3a;color:#ccc}}
+.quotebox{border-left:3px solid #07c160;background:rgba(0,0,0,.05);border-radius:4px;color:var(--muted)}
+.me .quotebox{background:rgba(0,0,0,.07);color:#4d5a4d;border-color:#07c160}
+.mention{color:#576b95}.me .mention{color:#576b95;text-decoration:none}
+.redpacket{background:#fa9d3b!important;border-radius:6px}
+/* 输入栏 */
+footer{background:var(--surface2);border-top:1px solid var(--border);box-shadow:none}
+.bar input[type=text]{background:var(--input);border:1px solid var(--border);border-radius:6px;padding:10px 12px}
+.bar input[type=text]:focus{border-color:#07c160;box-shadow:none}
+.iconbtn{background:transparent;border:0;border-radius:6px;color:var(--text);box-shadow:none;font-size:22px}
+.iconbtn:active{background:var(--border)}
+.iconbtn.rec{background:#fa5151;color:#fff}
+#sendBtn{background:#07c160;border-radius:6px;padding:10px 16px;box-shadow:none}
+#searchBar{background:var(--bg);border-bottom:0}
+#searchBar input{background:var(--input);border:0;border-radius:6px}
+#quoteBar{background:var(--surface2);border-top:1px solid var(--border)}
+/* 列表页（消息/通讯录/群聊/朋友圈/我的） */
+.page{background:var(--bg);padding:8px 0 20px}
+.page h2.pagetitle{display:none}
+.conv{background:var(--surface);border:0;border-bottom:1px solid #f0f0f0;border-radius:0;margin:0;
+padding:12px 16px;box-shadow:none;transition:none}
+@media (prefers-color-scheme:dark){.conv{border-bottom-color:#262626}}
+.conv:active{transform:none;background:var(--surface2)}
+.conv:has(.pinmark){background:var(--surface2)}
+.conv .av{width:48px;height:48px;border-radius:6px;font-size:23px}
+.convname{font-weight:500;font-size:16px}
+.convlast{color:var(--muted);font-size:13px}
+.convtime{color:#b2b2b2;font-size:11px}
+.badge{background:#fa5151;box-shadow:none}
+.empty{color:var(--muted)}
+.groupcard,.mecard,.menu{background:var(--surface);border:0;border-radius:0;box-shadow:none;
+margin:0 0 8px;padding:16px}
+.groupcard input[type=text]{background:var(--surface2);border:0;border-radius:6px;padding:11px 12px}
+.menu{padding:0 16px}
+.menurow{padding:16px 0;border-bottom:1px solid #f0f0f0}
+@media (prefers-color-scheme:dark){.menurow{border-bottom-color:#262626}}
+.menurow:active{opacity:1;background:var(--surface2)}
+.mehead .av{width:60px;height:60px;border-radius:6px;font-size:30px}
+.menick{font-size:20px;font-weight:600}
+.moment{background:var(--surface);border:0;border-radius:0;box-shadow:none;margin:0 0 8px;padding:16px}
+.moment img.moimg{border-radius:4px}
+.mocomments{background:var(--surface2);border-radius:4px}
+.roomitem{background:var(--surface2);border:0;border-radius:6px}
+.roomitem.cur{background:#e8f8ee;color:#07c160}
+@media (prefers-color-scheme:dark){.roomitem.cur{background:#123324}}
+.avpick span{background:var(--surface2);border:0;border-radius:6px}
+.avpick span.sel{background:#e8f8ee;outline:2px solid #07c160}
+@media (prefers-color-scheme:dark){.avpick span.sel{background:#123324}}
+/* 底部标签栏 */
+#tabbar{background:var(--surface2);border-top:1px solid var(--border);box-shadow:none;
+padding:6px 10px calc(6px + env(safe-area-inset-bottom))}
+.tab{color:var(--text);border-radius:0;font-weight:400}
+.tab .ti{filter:grayscale(1);opacity:.72}
+.tab.active{color:#07c160;background:transparent}
+.tab.active .ti{transform:none;filter:none;opacity:1}
+/* 弹窗/资料/通话 */
+.modal{background:rgba(0,0,0,.5)}
+.card{background:var(--surface);border:0;border-radius:12px;box-shadow:var(--shadow-lg)}
+.card input[type=text]{background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:11px 12px}
+.card input[type=text]:focus{border-color:#07c160;box-shadow:none}
+.card button.ghost{background:var(--surface);border:1px solid var(--border)}
+.biglogo{background:#07c160;border-radius:14px;box-shadow:none}
+#avPreview .av{border-radius:6px}
+.bgpick span{border-radius:6px;border:1px solid var(--border)}
+#remoteVideo{border-radius:8px}
+#localVideo{border-radius:6px}
+/* 管理后台 */
+#admin{background:var(--bg)}
+#admin table{background:var(--surface);border:0;border-radius:6px;box-shadow:none}
+#admin th{background:var(--surface2)}
+#admin input,#admin textarea{background:var(--input);border:1px solid var(--border);border-radius:6px}
+#admin input:focus,#admin textarea:focus{border-color:#07c160}
+#admin a{color:#576b95}
+#admin>button.ghost,#adminBody button.ghost{background:var(--surface);border:1px solid var(--border)}
+@media (min-width:760px){.page{padding-left:calc(50% - 360px);padding-right:calc(50% - 360px)}
+#tabbar{padding-left:calc(50% - 360px);padding-right:calc(50% - 360px)}}
+
+/* ===== 登录/注册页：微信风（白底 + 绿色主按钮） ===== */
+#authBox{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none;align-items:flex-start;padding:0;overflow-y:auto}
+#authBox .card{background:#fff;color:#191919;backdrop-filter:none;-webkit-backdrop-filter:none;border:0;border-radius:0;
+box-shadow:none;width:100%;max-width:420px;max-height:none;margin:0 auto;padding:64px 34px 40px;animation:none}
+#authBox .biglogo{width:72px;height:72px;margin:0 auto 14px;border-radius:18px;background:#07c160;font-size:36px;
+box-shadow:0 6px 18px rgba(7,193,96,.28)}
+#authBox h2{font-size:27px;font-weight:600;letter-spacing:6px;text-indent:6px;margin:0 0 6px;color:#191919}
+#authBox #authHint{color:#888;font-size:13.5px;margin:0}
+#authBox .auth-tabs{display:flex;margin:34px 0 8px;border-bottom:1px solid #e5e5e5}
+#authBox .auth-tabs button{flex:1;background:none;border:0;border-radius:0;box-shadow:none;backdrop-filter:none;
+-webkit-backdrop-filter:none;color:#191919;font-size:16.5px;font-weight:500;padding:12px 0;position:relative}
+#authBox .auth-tabs button:not(.ghost){color:#07c160;font-weight:600;box-shadow:inset 0 -2.5px 0 #07c160}
+#authBox .auth-tabs button.ghost{color:#888}
+#authBox input[type=text],#authBox input[type=password]{width:100%;border:0;border-bottom:1px solid #e5e5e5;border-radius:0;
+background:transparent;color:#191919;font-size:16px;padding:15px 2px;margin:0;outline:none;box-shadow:none}
+#authBox input::placeholder{color:#b2b2b2}
+#authBox input[type=text]:focus,#authBox input[type=password]:focus{border-bottom-color:#07c160;box-shadow:none}
+#authBox .auth-code-row{display:flex;align-items:stretch;gap:10px}
+#authBox .auth-code-row input{flex:1;min-width:0}
+#authBox .auth-code-btn{flex:none;background:none;border:0;border-radius:0;box-shadow:none;backdrop-filter:none;
+-webkit-backdrop-filter:none;color:#07c160;font-size:14.5px;font-weight:500;padding:0 2px;border-bottom:1px solid #e5e5e5}
+#authBox .auth-code-btn:active{opacity:.6;transform:none}
+#authSubmit{width:100%;margin-top:30px;padding:13.5px;background:#07c160;color:#fff;border:0;border-radius:6px;
+font-size:16.5px;font-weight:600;box-shadow:none;letter-spacing:2px}
+#authSubmit:active{background:#06ad56;transform:none;filter:none}
+#authBox .auth-divider{display:flex;align-items:center;gap:12px;margin:34px 0 18px;color:#b2b2b2;font-size:12px}
+#authBox .auth-divider::before,#authBox .auth-divider::after{content:"";flex:1;height:1px;background:#ededed}
+#authBox .auth-google{width:100%;min-height:44px;padding:11px 12px;background:#fff;color:#3c4043;border:1px solid #dadce0;border-radius:4px;
+font-family:Roboto,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-size:15px;font-weight:500;letter-spacing:.25px;
+box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+#authBox .auth-google:hover{background:#f8f9fa;box-shadow:0 1px 2px rgba(60,64,67,.18)}
+#authBox .auth-google:active{background:#f1f3f4;transform:none}
+#authBox .auth-note{color:#b2b2b2;font-size:12px;line-height:1.7;margin:22px 0 0;text-align:left}
+@media (max-width:480px){#authBox .card{padding:48px 26px 34px}}
 </style></head><body>
 <header><div class="hrow">
 <button class="ghost" id="backBtn" onclick="backToList()">‹ 返回</button>
@@ -380,19 +533,19 @@ box-shadow:var(--glass-shadow);backdrop-filter:blur(18px) saturate(175%);-webkit
 
 <div class="modal" id="authBox" style="display:flex;z-index:40"><div class="card nickcard">
 <div class="biglogo">✈️</div><h2>飞聊</h2><p class="hint" id="authHint">登录后开始聊天</p>
-<div style="display:flex;gap:8px;margin:14px 0 6px">
-<button id="authTabLogin" style="flex:1" onclick="authMode('login')">登录</button>
-<button id="authTabRegister" class="ghost" style="flex:1" onclick="authMode('register')">注册</button></div>
+<div class="auth-tabs">
+<button id="authTabLogin" onclick="authMode('login')">登录</button>
+<button id="authTabRegister" class="ghost" onclick="authMode('register')">注册</button></div>
 <input type="text" id="authUser" placeholder="邮箱 / 手机号 / 用户名" maxlength="60" autocomplete="username">
 <input type="text" id="authNick" placeholder="昵称（注册时填）" maxlength="20" style="display:none">
-<input type="password" id="authPass" placeholder="密码（至少6位）" autocomplete="current-password"
- style="width:100%;padding:12px 15px;border:1.5px solid var(--border);background:var(--input);color:var(--text);border-radius:14px;font-size:16px;margin:8px 0 12px;outline:none">
-<div style="display:flex;gap:8px">
-<input type="text" id="authCode" placeholder="邮箱验证码（邮箱注册必填）" maxlength="6" inputmode="numeric" style="flex:1">
-<button class="ghost" style="flex:none" onclick="sendEmailCode()">获取验证码</button></div>
-<button style="width:100%;padding:13px" id="authSubmit" onclick="submitAuth()">登录</button>
-<button class="ghost" style="width:100%;padding:12px;margin-top:4px" onclick="googleLogin()">🔵 使用谷歌账号登录</button>
-<p class="hint" style="margin-top:10px">邮箱注册需验证码（登录可用密码或验证码）；手机号为手机号+密码，不发短信验证码。没账号？点上面「注册」。</p>
+<input type="password" id="authPass" placeholder="密码（至少6位）" autocomplete="current-password">
+<div class="auth-code-row">
+<input type="text" id="authCode" placeholder="邮箱验证码（邮箱注册必填）" maxlength="6" inputmode="numeric">
+<button class="auth-code-btn" onclick="sendEmailCode()">获取验证码</button></div>
+<button id="authSubmit" onclick="submitAuth()">登录</button>
+<div class="auth-divider">其他登录方式</div>
+<button class="auth-google" onclick="googleLogin()"><svg width="19" height="19" viewBox="0 0 48 48" aria-hidden="true" style="vertical-align:-3px;margin-right:10px"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>使用 Google 账号登录</button>
+<p class="auth-note">邮箱注册需验证码（登录可用密码或验证码）；手机号为手机号+密码，不发短信验证码。没账号？点上面「注册」。</p>
 </div></div>
 
 <div class="modal" id="profileBox"><div class="card"><h3>个人资料</h3>
