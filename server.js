@@ -541,6 +541,10 @@ box-shadow:0 6px 18px rgba(7,193,96,.28)}
 -webkit-backdrop-filter:none;color:#191919;font-size:16.5px;font-weight:500;padding:12px 0;position:relative}
 #authBox .auth-tabs button:not(.ghost){color:#07c160;font-weight:600;box-shadow:inset 0 -2.5px 0 #07c160}
 #authBox .auth-tabs button.ghost{color:#888}
+#authBox .login-method{display:flex;gap:10px;margin:16px 0 2px}
+#authBox .login-method button{flex:1;background:#f7f7f7;border:1px solid #e5e5e5;border-radius:6px;box-shadow:none;
+backdrop-filter:none;-webkit-backdrop-filter:none;color:#888;font-size:14.5px;font-weight:500;padding:9px 0}
+#authBox .login-method button:not(.ghost){background:#e8f8ef;border-color:#07c160;color:#07c160;font-weight:600}
 #authBox input[type=text],#authBox input[type=password]{width:100%;border:0;border-bottom:1px solid #e5e5e5;border-radius:0;
 background:transparent;color:#191919;font-size:16px;padding:15px 2px;margin:0;outline:none;box-shadow:none}
 #authBox input::placeholder{color:#b2b2b2}
@@ -647,11 +651,14 @@ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 <div class="auth-tabs">
 <button id="authTabLogin" onclick="authMode('login')">登录</button>
 <button id="authTabRegister" class="ghost" onclick="authMode('register')">注册</button></div>
+<div class="login-method" id="loginMethod">
+<button id="loginByPassword" onclick="loginMode('password')">密码登录</button>
+<button id="loginByCode" class="ghost" onclick="loginMode('code')">验证码登录</button></div>
 <input type="text" id="authUser" placeholder="邮箱 / 手机号 / 用户名" maxlength="60" autocomplete="username">
 <input type="text" id="authNick" placeholder="昵称（注册时填）" maxlength="20" style="display:none">
 <input type="password" id="authPass" placeholder="密码（至少6位）" autocomplete="current-password">
-<div class="auth-code-row" id="authCodeRow">
-<input type="text" id="authCode" placeholder="邮箱验证码（邮箱注册必填）" maxlength="6" inputmode="numeric">
+<div class="auth-code-row" id="authCodeRow" style="display:none">
+<input type="text" id="authCode" placeholder="邮箱验证码" maxlength="6" inputmode="numeric">
 <button class="auth-code-btn" onclick="sendEmailCode()">获取验证码</button></div>
 <div class="auth-captcha-row" id="captchaRow">
 <input type="text" id="captchaInput" placeholder="图形验证码（点图刷新）" maxlength="4" autocomplete="off">
@@ -659,7 +666,7 @@ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 <button id="authSubmit" onclick="submitAuth()">登录</button>
 <div class="auth-divider" id="authDivider">其他登录方式</div>
 <button class="auth-google" id="googleBtn" onclick="googleLogin()"><svg width="19" height="19" viewBox="0 0 48 48" aria-hidden="true" style="vertical-align:-3px;margin-right:10px"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>使用 Google 账号登录</button>
-<p class="auth-note" id="authNote">邮箱注册需验证码（登录可用密码或验证码）；手机号为手机号+密码，不发短信验证码。没账号？点上面「注册」。</p>
+<p class="auth-note" id="authNote">密码登录：邮箱/手机号/用户名+密码。也可以切换验证码登录（仅邮箱）。没账号？点上面「注册」。</p>
 <label class="auth-agree" id="authAgree"><input type="checkbox" id="agreeCheck"><span>注册即表示同意<a href="/terms" target="_blank">《服务条款》</a>和<a href="/privacy" target="_blank">《隐私政策》</a></span></label>
 <p class="auth-policy"><a href="/privacy" target="_blank">隐私政策</a> · <a href="/terms" target="_blank">服务条款</a> · <a href="#" onclick="openAdmin();return false">管理员入口</a></p>
 </div></div>
@@ -728,6 +735,8 @@ const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 function closeModal(id){document.getElementById(id).style.display='none'}
 function openModal(id){document.getElementById(id).style.display='flex'}
 let authTab='login';
+let loginMethod='password';
+let siteCfg={};
 let captchaId='',captchaEnabled=true;
 async function refreshCaptcha(){if(!captchaEnabled)return;
 try{const r=await fetch('/api/captcha');const d=await r.json();
@@ -735,36 +744,60 @@ if(d.id){captchaId=d.id;document.getElementById('captchaImg').src=d.image;
 document.getElementById('captchaInput').value=''}}catch(e){}}
 function addCaptcha(body){body.captchaId=captchaId;
 body.captcha=document.getElementById('captchaInput').value.trim();return body}
+function loginMode(m){loginMethod=m;syncAuthCodeRow()}
+function syncAuthCodeRow(){const codeOff=siteCfg.emailCode===false;
+if(codeOff)loginMethod='password';
+const codeLogin=authTab==='login'&&loginMethod==='code'&&!codeOff;
+const show=(authTab==='register'&&!codeOff)||codeLogin;
+document.getElementById('authCodeRow').style.display=show?'':'none';
+if(!show)document.getElementById('authCode').value='';
+document.getElementById('loginMethod').style.display=authTab==='login'?'':'none';
+document.getElementById('loginByPassword').className=loginMethod==='password'?'':'ghost';
+document.getElementById('loginByCode').className=loginMethod==='code'?'':'ghost';
+document.getElementById('loginByCode').style.display=codeOff?'none':'';
+document.getElementById('authPass').style.display=codeLogin?'none':'';
+document.getElementById('authUser').placeholder=codeLogin?'邮箱（验证码登录仅支持邮箱）':'邮箱 / 手机号 / 用户名';
+document.getElementById('authCode').placeholder=authTab==='register'?'邮箱验证码（邮箱注册必填）':'邮箱验证码';
+document.getElementById('authNote').textContent=authTab==='register'?
+(codeOff?'邮箱/手机号+密码注册。已有账号？点上面「登录」。':
+'邮箱注册需填邮箱验证码；手机号为手机号+密码注册，不发短信验证码。已有账号？点上面「登录」。'):
+(codeLogin?'验证码登录仅支持邮箱：填邮箱点获取验证码（手机号没有短信验证码，请用密码登录）。没账号？点上面「注册」。':
+'密码登录：邮箱/手机号/用户名+密码。也可以切换验证码登录（仅邮箱）。没账号？点上面「注册」。')}
 function authMode(m){authTab=m;
 document.getElementById('authNick').style.display=m==='register'?'block':'none';
 document.getElementById('authSubmit').textContent=m==='register'?'注册并进入':'登录';
 document.getElementById('authHint').textContent=m==='register'?'建个账号，资料跟着账号走':'登录后开始聊天';
 document.getElementById('authTabLogin').className=m==='login'?'':'ghost';
 document.getElementById('authTabRegister').className=m==='register'?'':'ghost';
-document.getElementById('authAgree').style.display=m==='register'?'flex':'none'}
+document.getElementById('authAgree').style.display=m==='register'?'flex':'none';
+syncAuthCodeRow()}
 function setUser(u){username=u.username;nick=u.nick;avatar=u.avatar||'';
 localStorage.setItem('nick',nick);localStorage.setItem('avatar',avatar);
 closeModal('authBox');renderMe();renderHeaderSub();load()}
 async function submitAuth(){if(authTab==='register'&&!document.getElementById('agreeCheck').checked)return alert('请先阅读并同意《服务条款》和《隐私政策》');
 const u=document.getElementById('authUser').value.trim().toLowerCase();
 const pw=document.getElementById('authPass').value;
+const codeLogin=authTab==='login'&&loginMethod==='code';
+if(codeLogin&&u.indexOf('@')<0)return alert('验证码登录仅支持邮箱，请填邮箱或切换密码登录');
 const body={username:u,password:pw};
 if(authTab==='register')body.nick=document.getElementById('authNick').value.trim();
-const code=document.getElementById('authCode').value.trim();if(code)body.code=code;addCaptcha(body);
-try{const r=await fetch(authTab==='register'?'/api/register':'/api/login',{method:'POST',
+if(authTab==='register'||codeLogin){const code=document.getElementById('authCode').value.trim();
+if(codeLogin&&!code)return alert('请先获取并填写邮箱验证码');if(code)body.code=code}
+addCaptcha(body);
+try{const r=await fetch(authTab==='register'?'/api/register':(codeLogin?'/api/login/code':'/api/login'),{method:'POST',
 headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 const d=await r.json().catch(()=>({}));
 if(!r.ok){alert(d.error||'失败，请重试');refreshCaptcha();return}
 token=d.token;localStorage.setItem('feiliaoToken',token);setUser(d.user)}
 catch(e){alert('网络连接失败，请检查网络后重试')}}
-async function sendEmailCode(){const email=document.getElementById('authUser').value.trim();
+async function sendEmailCode(){if(authTab!=='register'&&!(authTab==='login'&&loginMethod==='code'))return;
+const email=document.getElementById('authUser').value.trim();
 if(email.indexOf('@')<0)return alert('先在上面填邮箱，再点获取验证码');
 try{const r=await fetch('/api/email/code',{method:'POST',headers:{'Content-Type':'application/json'},
 body:JSON.stringify(addCaptcha({email}))});
 const d=await r.json().catch(()=>({}));
 alert(r.ok?'验证码已发送到邮箱，10分钟内有效':(d.error||'发送失败'));refreshCaptcha()}
 catch(e){alert('网络连接失败，请检查网络后重试')}}
-let siteCfg={};
 async function loadAuthConfig(){try{const r=await fetch('/api/config');const d=await r.json();siteCfg=d;
 const off=d.googleEnabled===false;
 document.getElementById('googleBtn').style.display=off?'none':'';
@@ -777,10 +810,7 @@ if(regOff&&authTab==='register')authMode('login');
 captchaEnabled=d.captcha!==false;
 document.getElementById('captchaRow').style.display=captchaEnabled?'':'none';
 if(captchaEnabled&&!captchaId)refreshCaptcha();
-const codeOff=d.emailCode===false;
-document.getElementById('authCodeRow').style.display=codeOff?'none':'';
-document.getElementById('authNote').textContent=codeOff?'邮箱/手机号+密码登录注册。没账号？点上面「注册」。':
-'邮箱注册需验证码（登录可用密码或验证码）；手机号为手机号+密码，不发短信验证码。没账号？点上面「注册」。';
+syncAuthCodeRow();
 document.getElementById('maintBox').style.display=d.maintenance?'flex':'none';
 if(d.maintenance)document.getElementById('admin').style.zIndex=46;
 }catch(e){}}
@@ -1287,7 +1317,7 @@ async function admSettings(box){const d=await adminApi('settings');if(!d.ok)retu
 box.innerHTML='<div class="adm-box"><h3>系统设置</h3>'+
 admSwitch('googleLogin',st.googleLogin,'谷歌登录','关闭后登录页隐藏谷歌按钮')+
 admSwitch('register',st.register,'开放注册','关闭后不能注册新账号（谷歌新用户也不行）')+
-admSwitch('emailCode',st.emailCode,'邮箱验证码','关闭后邮箱改用密码注册登录，不发验证码')+
+admSwitch('emailCode',st.emailCode,'邮箱验证码','关闭后邮箱注册不用验证码、不能用验证码登录（只能密码登录）')+
 admSwitch('captcha',st.captcha,'防人机验证码','关闭后注册/发邮箱验证码不再需要图形验证码')+
 admSwitch('maintenance',st.maintenance,'维护模式','打开后普通用户看到维护提示，管理员可从入口进入后台')+
 '</div><div class="adm-box"><h3>站点名称</h3>'+
@@ -1556,15 +1586,25 @@ http.createServer((req, res) => {
     const failKey = ipOf(req) + '|' + String(d.username || d.identifier || d.email || d.phone || '').trim().toLowerCase();
     if (captchaOn() && loginFailCount(failKey) >= 3 && !verifyCaptcha(d))
       return json(res, 400, { error: '登录失败次数较多，请先输入图形验证码', captchaRequired: true });
-    if (d.code) { if (db.settings.emailCode === false) return json(res, 403, { error: '邮箱验证码已关闭，请用密码登录' });
-      if (!acc || id.kind !== 'email' || !verifyEmailCode(id.value, d.code)) {
-        const c = noteLoginFail(failKey);
-        return json(res, 401, { error: '验证码不对或已过期', captchaRequired: captchaOn() && c >= 3 }); } }
-    else if (!acc || !acc.hash || hashPw(String(d.password || ''), acc.salt) !== acc.hash) {
+    if (!acc || !acc.hash || hashPw(String(d.password || ''), acc.salt) !== acc.hash) {
       const c = noteLoginFail(failKey);
       return json(res, 401, { error: '账号或密码不对', captchaRequired: captchaOn() && c >= 3 }); }
     if (acc.banned) return json(res, 403, { error: '账号已被封禁' });
     delete loginFails[failKey];
+    const token = makeToken(acc.username);
+    json(res, 200, { ok: true, token, user: publicAccount(acc) });
+  });
+  if (url === '/api/login/code' && req.method === 'POST') return body(req, d => {
+    if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
+    if (db.settings.emailCode === false) return json(res, 403, { error: '邮箱验证码已关闭，请用密码登录' });
+    const email = String(d.username || d.identifier || d.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))
+      return json(res, 400, { error: '验证码登录仅支持邮箱，请填邮箱或用密码登录' });
+    const acc = Object.values(db.accounts).find(a => a.email === email) || null;
+    if (!verifyEmailCode(email, d.code))
+      return json(res, 401, { error: '邮箱验证码不对或已过期，请重新获取' });
+    if (!acc) return json(res, 401, { error: '该邮箱还没注册，请先注册' });
+    if (acc.banned) return json(res, 403, { error: '账号已被封禁' });
     const token = makeToken(acc.username);
     json(res, 200, { ok: true, token, user: publicAccount(acc) });
   });
