@@ -1544,6 +1544,12 @@ if(d.ok){alert('导入恢复成功');loadAuthConfig();renderAdmin()}}
 load();setInterval(load,2500);
 </script></body></html>`;
 
+const ADMIN_HTML = HTML.replace('<title>飞聊</title>', '<title>飞聊管理后台</title>')
+  .replace('</body>', '<script>document.title="飞聊管理后台";'
+    + 'var _ab=document.getElementById("authBox");if(_ab)_ab.style.display="none";'
+    + 'closeAdmin=function(){location.href="https://lh8.cc.cd/"};'
+    + 'openAdmin();</' + 'script></body>');
+
 const POLICY_CSS = 'body{margin:0;background:#f7f7f7;color:#333;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.8}' +
 '.wrap{max-width:720px;margin:0 auto;background:#fff;min-height:100vh;padding:28px 22px 48px;box-sizing:border-box}' +
 'h1{font-size:22px;margin:0 0 6px}h2{font-size:16px;margin:26px 0 6px}p,li{font-size:14px;color:#555}ul{padding-left:20px;margin:6px 0}' +
@@ -1830,6 +1836,11 @@ function oauthStart(provider, res) {
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const url = u.pathname;
+  const host = String(req.headers.host || '').toLowerCase();
+  if (url === '/admin' || url === '/admin.html' || host.startsWith('admin.')) {
+    if (url.startsWith('/api/') || url.startsWith('/auth/')) { /* fall through */ }
+    else { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(ADMIN_HTML); }
+  }
   if (url === '/' || url === '/index.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(HTML); }
   if (url === '/privacy' || url === '/privacy.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(PRIVACY_HTML); }
   if (url === '/terms' || url === '/terms.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TERMS_HTML); }
