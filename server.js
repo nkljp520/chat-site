@@ -46,10 +46,11 @@ function emailCodeError(status) {
   if (status === 'toomany') return '验证码输错次数太多已失效，请点「获取验证码」重新获取';
   if (status === 'wrong') return '验证码输错了，请对照邮箱里最新一封邮件的6位数字再填';
   return '还没有获取验证码，或验证码已失效，请点「获取验证码」重新获取'; }
-// 防人机图形验证码（自建 SVG，不依赖谷歌 reCAPTCHA）+ IP 限频
-const captchas = {}; // id -> {hash, exp}
+// 防人机图片拼图滑块（自建 SVG，不依赖谷歌 reCAPTCHA）+ IP 限频
+// 只在获取邮箱验证码时校验一次：拖拼图块对齐缺口 -> 一次性 token -> 发码接口校验
+const sliderChallenges = {}; // id -> {target, exp, created}
+const sliderTokens = {}; // sha256(token) -> exp
 const rateBuckets = {}; // key -> [ts]
-const loginFails = {}; // ip|账号 -> {count, exp}
 function captchaOn() { return db.settings.captcha !== false; }
 function ipOf(req) { const f = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   return f || (req.socket && req.socket.remoteAddress) || 'unknown'; }
@@ -57,44 +58,100 @@ function rateLimit(key, max, windowMs) { const now = Date.now();
   const arr = (rateBuckets[key] || []).filter(t => now - t < windowMs);
   if (arr.length >= max) { rateBuckets[key] = arr; return false; }
   arr.push(now); rateBuckets[key] = arr; return true; }
-function makeCaptcha() {
-  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  let answer = '';
-  for (let i = 0; i < 4; i++) answer += chars[crypto.randomInt(chars.length)];
+function cleanupSlider() { const now = Date.now();
+  Object.keys(sliderChallenges).forEach(k => { if (sliderChallenges[k].exp < now) delete sliderChallenges[k]; });
+  Object.keys(sliderTokens).forEach(k => { if (sliderTokens[k] < now) delete sliderTokens[k]; }); }
+function makeSliderChallenge() {
+  cleanupSlider();
+  const W = 320, H = 160, P = 46; // 图片尺寸与拼图块边长（逻辑像素）
+  const targetLeft = 105 + crypto.randomInt(144); // 105..248，缺口不在最左/最右
+  const pieceY = 24 + crypto.randomInt(58); // 缺口顶部（含凸起）24..81
+  const palettes = [['#7dd3fc', '#0ea5e9', '#065f46'], ['#fda4af', '#f59e0b', '#7c2d12'],
+    ['#a5b4fc', '#6366f1', '#1e3a8a'], ['#6ee7b7', '#059669', '#134e4a'], ['#fcd34d', '#f97316', '#831843']];
+  const pal = palettes[crypto.randomInt(palettes.length)];
+  const sunX = 40 + crypto.randomInt(240), sunY = 26 + crypto.randomInt(34);
+  let dots = '';
+  for (let i = 0; i < 46; i++)
+    dots += '<circle cx="' + crypto.randomInt(W) + '" cy="' + crypto.randomInt(H) +
+      '" r="' + (1 + crypto.randomInt(3)) + '" fill="#ffffff" opacity="' + (0.25 + crypto.randomInt(50) / 100) + '"/>';
+  const hill = base => { let pts = '0,' + H + ' 0,' + base;
+    for (let x = 40; x <= W; x += 40) pts += ' ' + x + ',' + (base - 18 + crypto.randomInt(37));
+    return pts + ' ' + W + ',' + H; };
+  const gap = '<g><rect x="' + targetLeft + '" y="' + (pieceY + 8) + '" width="' + P + '" height="' + P +
+    '" rx="8" fill="rgba(0,0,0,0.45)" stroke="#ffffff" stroke-width="2" stroke-dasharray="5 4"/>' +
+    '<circle cx="' + (targetLeft + P / 2) + '" cy="' + (pieceY + 8) + '" r="8" fill="rgba(0,0,0,0.45)"' +
+    ' stroke="#ffffff" stroke-width="2" stroke-dasharray="5 4"/></g>';
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">' +
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0" stop-color="' + pal[0] + '"/><stop offset="1" stop-color="' + pal[1] + '"/></linearGradient></defs>' +
+    '<rect width="' + W + '" height="' + H + '" fill="url(#g)"/>' +
+    '<circle cx="' + sunX + '" cy="' + sunY + '" r="17" fill="#fff7cc" opacity="0.95"/>' + dots +
+    '<polygon points="' + hill(112) + '" fill="' + pal[2] + '" opacity="0.55"/>' +
+    '<polygon points="' + hill(132) + '" fill="' + pal[2] + '" opacity="0.85"/>' + gap + '</svg>';
+  let pieceDots = '';
+  for (let i = 0; i < 14; i++)
+    pieceDots += '<circle cx="' + crypto.randomInt(P) + '" cy="' + (8 + crypto.randomInt(P)) +
+      '" r="' + (1 + crypto.randomInt(3)) + '" fill="#ffffff" opacity="0.65"/>';
+  const piece = '<svg xmlns="http://www.w3.org/2000/svg" width="' + P + '" height="' + (P + 8) +
+    '" viewBox="0 0 ' + P + ' ' + (P + 8) + '">' +
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0" stop-color="' + pal[1] + '"/><stop offset="1" stop-color="' + pal[0] + '"/></linearGradient></defs>' +
+    '<rect x="1" y="9" width="' + (P - 2) + '" height="' + (P - 2) + '" rx="8" fill="url(#g)" stroke="#ffffff" stroke-width="2"/>' +
+    '<circle cx="' + (P / 2) + '" cy="8" r="8" fill="' + pal[1] + '" stroke="#ffffff" stroke-width="2"/>' +
+    pieceDots + '<text x="' + (P / 2) + '" y="' + (P / 2 + 16) +
+    '" font-size="20" text-anchor="middle">✈️</text></svg>';
   const id = crypto.randomBytes(16).toString('hex');
-  const now = Date.now();
-  Object.keys(captchas).forEach(k => { if (captchas[k].exp < now) delete captchas[k]; });
-  captchas[id] = { hash: crypto.createHash('sha256').update(id + ':' + answer.toLowerCase()).digest('hex'),
-    exp: now + 5 * 60 * 1000 };
-  const colors = ['#07a050', '#576b95', '#c0392b', '#7d3c98', '#b9770e', '#117a65'];
-  let svg = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="44" viewBox="0 0 120 44">' +
-    '<rect width="120" height="44" fill="#f2f7f4"/>';
-  for (let i = 0; i < 5; i++)
-    svg += '<line x1="' + crypto.randomInt(120) + '" y1="' + crypto.randomInt(44) +
-      '" x2="' + crypto.randomInt(120) + '" y2="' + crypto.randomInt(44) +
-      '" stroke="' + colors[crypto.randomInt(colors.length)] + '" stroke-width="1" opacity="0.45"/>';
-  for (let i = 0; i < 40; i++)
-    svg += '<circle cx="' + crypto.randomInt(120) + '" cy="' + crypto.randomInt(44) +
-      '" r="' + (1 + crypto.randomInt(2)) + '" fill="' + colors[crypto.randomInt(colors.length)] + '" opacity="0.5"/>';
-  for (let i = 0; i < 4; i++) {
-    const x = 16 + i * 27 + crypto.randomInt(5), y = 30 + crypto.randomInt(7) - 3;
-    const rot = crypto.randomInt(51) - 25;
-    svg += '<text x="' + x + '" y="' + y + '" font-family="monospace" font-size="28" font-weight="bold" fill="' +
-      colors[crypto.randomInt(colors.length)] + '" transform="rotate(' + rot + ' ' + x + ' ' + y + ')">' +
-      answer[i] + '</text>';
-  }
-  svg += '</svg>';
-  return { id, answer, image: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg) };
+  sliderChallenges[id] = { target: targetLeft / (W - P), exp: Date.now() + 2 * 60 * 1000, created: Date.now() };
+  return { id, image: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg),
+    piece: 'data:image/svg+xml;utf8,' + encodeURIComponent(piece),
+    pieceTop: pieceY / H, pieceWidth: P / W };
 }
+// 校验拖动轨迹：时长、采样点、速度变化（防太快/直线匀速脚本）
+function sliderTrackOk(track) {
+  if (!Array.isArray(track) || track.length < 6 || track.length > 400) return false;
+  const pts = track.map(p => ({ x: Number(p && p.x), t: Number(p && p.t), y: Number(p && p.y) }));
+  if (pts.some(p => !isFinite(p.x) || !isFinite(p.t) || p.x < -0.02 || p.x > 1.02)) return false;
+  const dur = pts[pts.length - 1].t - pts[0].t;
+  if (dur < 350 || dur > 30000) return false;
+  if (pts[0].x > 0.15) return false;
+  let backward = 0; const vels = []; let yMin = Infinity, yMax = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    if (isFinite(pts[i].y)) { yMin = Math.min(yMin, pts[i].y); yMax = Math.max(yMax, pts[i].y); }
+    if (i === 0) continue;
+    const dx = pts[i].x - pts[i - 1].x, dt = pts[i].t - pts[i - 1].t;
+    if (dt < 0) return false;
+    if (dx < 0) backward += -dx;
+    if (dt > 0 && dx > 0.001) vels.push(dx / dt);
+  }
+  if (backward > 0.25 || vels.length < 4) return false;
+  const mean = vels.reduce((a, b) => a + b, 0) / vels.length;
+  if (!mean) return false;
+  const sd = Math.sqrt(vels.reduce((a, b) => a + (b - mean) * (b - mean), 0) / vels.length);
+  const yRange = yMax >= yMin ? yMax - yMin : 0;
+  return sd / mean > 0.12 || yRange > 2; // 匀速直线且无抖动视为脚本
+}
+function verifySlider(d) {
+  cleanupSlider();
+  const id = String((d && d.challengeId) || '');
+  const ch = sliderChallenges[id]; delete sliderChallenges[id]; // 挑战一次性，失败换新图
+  if (!ch || Date.now() > ch.exp) return { ok: false, error: '验证已过期，请重新拖动' };
+  if (Date.now() - ch.created < 300) return { ok: false, error: '拖动太快了，请重新拖动' };
+  const x = Number(d && d.x);
+  if (!isFinite(x) || Math.abs(x - ch.target) > 0.035)
+    return { ok: false, error: '拼图没对齐缺口，请重新拖动' };
+  if (!sliderTrackOk(d && d.track)) return { ok: false, error: '拖动轨迹异常，请重新拖动' };
+  const token = crypto.randomBytes(24).toString('hex');
+  sliderTokens[crypto.createHash('sha256').update(token).digest('hex')] = Date.now() + 5 * 60 * 1000;
+  return { ok: true, token };
+}
+// 发邮箱验证码时校验滑块 token（一次性，5 分钟有效）
 function verifyCaptcha(d) { if (!captchaOn()) return true;
-  const id = String((d && d.captchaId) || ''), val = String((d && d.captcha) || '').trim().toLowerCase();
-  const rec = captchas[id]; delete captchas[id]; // 一次性，用后失效
-  if (!rec || Date.now() > rec.exp || !val) return false;
-  return crypto.createHash('sha256').update(id + ':' + val).digest('hex') === rec.hash; }
-function loginFailCount(key) { const r = loginFails[key];
-  if (!r || Date.now() > r.exp) { delete loginFails[key]; return 0; } return r.count; }
-function noteLoginFail(key) { const c = loginFailCount(key) + 1;
-  loginFails[key] = { count: c, exp: Date.now() + 30 * 60 * 1000 }; return c; }
+  cleanupSlider();
+  const token = String((d && d.captchaToken) || '');
+  if (!token) return false;
+  const key = crypto.createHash('sha256').update(token).digest('hex');
+  const exp = sliderTokens[key]; delete sliderTokens[key];
+  return !!exp && Date.now() <= exp; }
 function pushSignal(to, ev) { if (!signals[to]) signals[to] = []; signals[to].push(ev); if (signals[to].length > 100) signals[to].splice(0, signals[to].length - 100); }
 
 const HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -570,9 +627,23 @@ font-size:16.5px;font-weight:600;box-shadow:none;letter-spacing:2px}
 #authSubmit:active{background:#06ad56;transform:none;filter:none}
 #authBox .auth-divider{display:flex;align-items:center;gap:12px;margin:34px 0 18px;color:#b2b2b2;font-size:12px}
 #authBox .auth-divider::before,#authBox .auth-divider::after{content:"";flex:1;height:1px;background:#ededed}
-#authBox .auth-captcha-row{display:flex;align-items:stretch;gap:10px}
-#authBox .auth-captcha-row input{flex:1;min-width:0}
-#authBox #captchaImg{flex:none;width:110px;height:44px;border:1px solid #e5e5e5;border-radius:4px;cursor:pointer;background:#f2f7f4}
+#sliderBox{z-index:65}
+#sliderBox .card{max-width:380px}
+.slider-stage{position:relative;width:100%;aspect-ratio:2/1;border-radius:8px;overflow:hidden;background:#e8f2ee;touch-action:none}
+.slider-stage img.bg{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+#sliderPiece{position:absolute;left:0;pointer-events:none;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
+.slider-track{position:relative;height:44px;margin-top:14px;background:#ededed;border-radius:22px;touch-action:none;user-select:none;-webkit-user-select:none}
+.slider-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#07c160;border-radius:22px;opacity:.85}
+.slider-text{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#888;font-size:13.5px;pointer-events:none}
+.slider-track.ok .slider-text{color:#fff;font-weight:600}
+#sliderHandle{position:absolute;left:0;top:0;width:52px;height:44px;border-radius:22px;background:#fff;color:#07c160;
+display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:700;cursor:grab;
+box-shadow:0 2px 8px rgba(0,0,0,.22);touch-action:none}
+#sliderHandle:active{cursor:grabbing}
+.slider-track.ok #sliderHandle{color:#fff;background:#07c160}
+#sliderMsg{min-height:20px;color:#e64340;font-size:13px;margin:10px 0 0;text-align:center}
+@keyframes sliderShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.slider-shake{animation:sliderShake .3s}
 #authBox .auth-google{width:100%;min-height:44px;padding:11px 12px;background:#fff;color:#3c4043;border:1px solid #dadce0;border-radius:4px;
 font-family:Roboto,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-size:15px;font-weight:500;letter-spacing:.25px;
 box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
@@ -671,9 +742,6 @@ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 <div class="auth-code-row" id="authCodeRow" style="display:none">
 <input type="text" id="authCode" placeholder="邮箱验证码（6位数字）" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
 <button class="auth-code-btn" id="authCodeBtn" onclick="sendEmailCode()">获取验证码</button></div>
-<div class="auth-captcha-row" id="captchaRow">
-<input type="text" id="captchaInput" placeholder="图形验证码（点图刷新）" maxlength="4" autocomplete="off">
-<img id="captchaImg" alt="图形验证码" title="点击刷新" onclick="refreshCaptcha()"></div>
 <button id="authSubmit" onclick="submitAuth()">登录</button>
 <div class="auth-divider" id="authDivider">其他登录方式</div>
 <button class="auth-google" id="googleBtn" onclick="googleLogin()"><svg width="19" height="19" viewBox="0 0 48 48" aria-hidden="true" style="vertical-align:-3px;margin-right:10px"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>使用 Google 账号登录</button>
@@ -681,6 +749,15 @@ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 <label class="auth-agree" id="authAgree"><input type="checkbox" id="agreeCheck"><span>注册即表示同意<a href="/terms" target="_blank">《服务条款》</a>和<a href="/privacy" target="_blank">《隐私政策》</a></span></label>
 <p class="auth-policy"><a href="/privacy" target="_blank">隐私政策</a> · <a href="/terms" target="_blank">服务条款</a> · <a href="#" onclick="openAdmin();return false">管理员入口</a></p>
 </div></div>
+
+<div class="modal" id="sliderBox"><div class="card"><h3>安全验证</h3>
+<p class="hint">拖动下方滑块，把拼图块对齐图片中的缺口</p>
+<div class="slider-stage" id="sliderStage"><img class="bg" id="sliderBg" alt="验证图片"><img id="sliderPiece" alt="拼图块"></div>
+<div class="slider-track" id="sliderTrack"><div class="slider-fill" id="sliderFill"></div>
+<div class="slider-text" id="sliderText">向右滑动完成验证</div>
+<div id="sliderHandle">»</div></div>
+<p id="sliderMsg"></p>
+<button class="ghost" style="width:100%" onclick="closeSlider()">取消</button></div></div>
 
 <div class="modal" id="profileBox"><div class="card"><h3>个人资料</h3>
 <label class="hint">昵称</label><input type="text" id="profNick" maxlength="20">
@@ -748,14 +825,68 @@ function openModal(id){document.getElementById(id).style.display='flex'}
 let authTab='login';
 let loginMethod='password';
 let siteCfg={};
-let captchaId='',captchaEnabled=true;
-document.getElementById('authCode').addEventListener('input',e=>{e.target.value=e.target.value.replace(/[^0-9]/g,'').slice(0,6)});
-async function refreshCaptcha(){if(!captchaEnabled)return;
-try{const r=await fetch('/api/captcha');const d=await r.json();
-if(d.id){captchaId=d.id;document.getElementById('captchaImg').src=d.image;
-document.getElementById('captchaInput').value=''}}catch(e){}}
-function addCaptcha(body){body.captchaId=captchaId;
-body.captcha=document.getElementById('captchaInput').value.trim();return body}
+let captchaEnabled=true;
+let sliderChallenge='',sliderPendingEmail='',sliderDrag=null,sliderBusy=false;
+function setSliderPos(r){const track=document.getElementById('sliderTrack'),handle=document.getElementById('sliderHandle');
+const stage=document.getElementById('sliderStage'),piece=document.getElementById('sliderPiece');
+const maxT=Math.max(0,track.clientWidth-handle.clientWidth);
+handle.style.left=(r*maxT)+'px';
+document.getElementById('sliderFill').style.width=(r*maxT+handle.clientWidth/2)+'px';
+piece.style.left=(r*Math.max(0,stage.clientWidth-piece.clientWidth))+'px'}
+async function loadSlider(){sliderChallenge='';sliderBusy=false;
+const track=document.getElementById('sliderTrack');
+track.classList.remove('ok');document.getElementById('sliderText').textContent='向右滑动完成验证';
+document.getElementById('sliderHandle').textContent='»';
+document.getElementById('sliderMsg').textContent='';
+try{const r=await fetch('/api/captcha/slider');const d=await r.json();
+if(d.enabled===false){captchaEnabled=false;closeModal('sliderBox');
+const email=sliderPendingEmail;sliderPendingEmail='';if(email)doSendEmailCode(email,'');return}
+if(!d.challengeId)throw 0;
+sliderChallenge=d.challengeId;
+document.getElementById('sliderBg').src=d.image;
+const piece=document.getElementById('sliderPiece');
+piece.src=d.piece;piece.style.width=(d.pieceWidth*100)+'%';
+piece.style.top=(d.pieceTop*100)+'%';
+requestAnimationFrame(()=>setSliderPos(0))}
+catch(e){document.getElementById('sliderMsg').textContent='验证图片加载失败，请关闭后重试'}}
+function openSlider(email){sliderPendingEmail=email;openModal('sliderBox');
+requestAnimationFrame(loadSlider)}
+function closeSlider(){sliderPendingEmail='';sliderChallenge='';closeModal('sliderBox')}
+async function verifySliderDrag(ratio,trackPts){if(sliderBusy)return;sliderBusy=true;
+try{const r=await fetch('/api/captcha/slider/verify',{method:'POST',
+headers:{'Content-Type':'application/json'},
+body:JSON.stringify({challengeId:sliderChallenge,x:ratio,track:trackPts})});
+const d=await r.json().catch(()=>({}));
+if(r.ok&&d.token){document.getElementById('sliderTrack').classList.add('ok');
+document.getElementById('sliderText').textContent='验证通过';
+document.getElementById('sliderHandle').textContent='✓';
+const email=sliderPendingEmail,token=d.token;sliderPendingEmail='';
+setTimeout(()=>{closeModal('sliderBox');doSendEmailCode(email,token)},380);return}
+document.getElementById('sliderMsg').textContent=d.error||'验证失败，请重新拖动';
+const stage=document.getElementById('sliderStage');
+stage.classList.remove('slider-shake');void stage.offsetWidth;stage.classList.add('slider-shake');
+setTimeout(loadSlider,750)}
+catch(e){document.getElementById('sliderMsg').textContent='网络连接失败，请重新拖动';
+setTimeout(loadSlider,750)}}
+(function(){const handle=document.getElementById('sliderHandle'),track=document.getElementById('sliderTrack');
+handle.addEventListener('pointerdown',e=>{if(!sliderChallenge||sliderBusy)return;
+e.preventDefault();try{handle.setPointerCapture(e.pointerId)}catch(err){}
+sliderDrag={startX:e.clientX,startT:performance.now(),ratio:0,lastPush:0,
+pts:[{x:0,t:0,y:e.clientY}]}});
+handle.addEventListener('pointermove',e=>{if(!sliderDrag)return;
+const maxT=Math.max(1,track.clientWidth-handle.clientWidth);
+const r=Math.min(1,Math.max(0,(e.clientX-sliderDrag.startX)/maxT));
+sliderDrag.ratio=r;setSliderPos(r);
+const now=performance.now();
+if(now-sliderDrag.lastPush>=16){sliderDrag.lastPush=now;
+sliderDrag.pts.push({x:r,t:Math.round(now-sliderDrag.startT),y:e.clientY})}});
+function endDrag(e){if(!sliderDrag)return;
+const drag=sliderDrag;sliderDrag=null;
+drag.pts.push({x:drag.ratio,t:Math.round(performance.now()-drag.startT),y:e.clientY});
+if(drag.ratio<0.04){setSliderPos(0);return}
+verifySliderDrag(drag.ratio,drag.pts)}
+handle.addEventListener('pointerup',endDrag);
+handle.addEventListener('pointercancel',endDrag)})();
 function loginMode(m){loginMethod=m;syncAuthCodeRow()}
 function syncAuthCodeRow(){const codeOff=siteCfg.emailCode===false;
 if(codeOff)loginMethod='password';
@@ -797,11 +928,10 @@ if(authTab==='register'||codeLogin){const code=document.getElementById('authCode
 const needCode=codeLogin||(authTab==='register'&&u.indexOf('@')>=0&&siteCfg.emailCode!==false);
 if(needCode&&code.length!==6)return alert('验证码是6位数字，请检查邮箱里的最新一封');
 if(code)body.code=code}
-addCaptcha(body);
 try{const r=await fetch(authTab==='register'?'/api/register':(codeLogin?'/api/login/code':'/api/login'),{method:'POST',
 headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 const d=await r.json().catch(()=>({}));
-if(!r.ok){alert(d.error||'失败，请重试');refreshCaptcha();return}
+if(!r.ok){alert(d.error||'失败，请重试');return}
 token=d.token;localStorage.setItem('feiliaoToken',token);setUser(d.user)}
 catch(e){alert('网络连接失败，请检查网络后重试')}}
 let codeCountdownTimer=null;
@@ -814,14 +944,16 @@ else btn.textContent=left+'秒后重发'},1000)}
 async function sendEmailCode(){if(authTab!=='register'&&!(authTab==='login'&&loginMethod==='code'))return;
 const email=document.getElementById('authUser').value.trim();
 if(email.indexOf('@')<0)return alert('先在上面填邮箱，再点获取验证码');
+// 只在获取邮箱验证码时进行一次滑块验证，通过后自动发码
+if(captchaEnabled)return openSlider(email);
+doSendEmailCode(email,'')}
+async function doSendEmailCode(email,captchaToken){
 try{const r=await fetch('/api/email/code',{method:'POST',headers:{'Content-Type':'application/json'},
-body:JSON.stringify(addCaptcha({email}))});
+body:JSON.stringify({email,captchaToken})});
 const d=await r.json().catch(()=>({}));
 if(r.ok){startCodeCountdown();document.getElementById('authCode').focus();
 alert('验证码已发送到 '+email+'，请查收最新一封邮件，15分钟内有效')}
-else alert(d.error||'发送失败');
-// 只刷新图形验证码，不清空/不影响已获取的邮箱验证码
-refreshCaptcha()}
+else alert(d.error||'发送失败')}
 catch(e){alert('网络连接失败，请检查网络后重试')}}
 async function loadAuthConfig(){try{const r=await fetch('/api/config');const d=await r.json();siteCfg=d;
 const off=d.googleEnabled===false;
@@ -833,8 +965,6 @@ const regOff=d.register===false;
 document.getElementById('authTabRegister').style.display=regOff?'none':'';
 if(regOff&&authTab==='register')authMode('login');
 captchaEnabled=d.captcha!==false;
-document.getElementById('captchaRow').style.display=captchaEnabled?'':'none';
-if(captchaEnabled&&!captchaId)refreshCaptcha();
 syncAuthCodeRow();
 document.getElementById('maintBox').style.display=d.maintenance?'flex':'none';
 if(d.maintenance)document.getElementById('admin').style.zIndex=46;
@@ -1343,7 +1473,7 @@ box.innerHTML='<div class="adm-box"><h3>系统设置</h3>'+
 admSwitch('googleLogin',st.googleLogin,'谷歌登录','关闭后登录页隐藏谷歌按钮')+
 admSwitch('register',st.register,'开放注册','关闭后不能注册新账号（谷歌新用户也不行）')+
 admSwitch('emailCode',st.emailCode,'邮箱验证码','关闭后邮箱注册不用验证码、不能用验证码登录（只能密码登录）')+
-admSwitch('captcha',st.captcha,'防人机验证码','关闭后注册/发邮箱验证码不再需要图形验证码')+
+admSwitch('captcha',st.captcha,'防人机滑块','关闭后获取邮箱验证码不再需要图片滑块验证')+
 admSwitch('maintenance',st.maintenance,'维护模式','打开后普通用户看到维护提示，管理员可从入口进入后台')+
 '</div><div class="adm-box"><h3>站点名称</h3>'+
 '<input class="adm-search" id="siteNameInp" value="'+esc(st.siteName)+'" maxlength="20">'+
@@ -1538,14 +1668,20 @@ http.createServer((req, res) => {
       googleEnabled: st.googleLogin, googleConfigured: configured,
       register: st.register, emailCode: st.emailCode, captcha: st.captcha,
       maintenance: st.maintenance, siteName: st.siteName }); }
-  if (url === '/api/captcha' && req.method === 'GET') {
+  if (url === '/api/captcha/slider' && req.method === 'GET') {
     if (!captchaOn()) return json(res, 200, { ok: true, enabled: false });
-    if (!rateLimit('captcha|' + ipOf(req), 120, 60 * 1000))
+    if (!rateLimit('slider|' + ipOf(req), 120, 60 * 1000))
       return json(res, 429, { error: '刷新太频繁了，稍后再试' });
-    const c = makeCaptcha();
-    const out = { ok: true, enabled: true, id: c.id, image: c.image };
-    if (process.env.FEILIAO_CAPTCHA_TEST === '1') out.testAnswer = c.answer; // 仅本地测试，生产不要设置
-    return json(res, 200, out); }
+    const c = makeSliderChallenge();
+    return json(res, 200, { ok: true, enabled: true, challengeId: c.id, image: c.image,
+      piece: c.piece, pieceTop: c.pieceTop, pieceWidth: c.pieceWidth }); }
+  if (url === '/api/captcha/slider/verify' && req.method === 'POST') return body(req, d => {
+    if (!captchaOn()) return json(res, 200, { ok: true, token: '' });
+    if (!rateLimit('sliderverify|' + ipOf(req), 60, 60 * 1000))
+      return json(res, 429, { error: '验证太频繁了，稍后再试' });
+    const v = verifySlider(d);
+    if (!v.ok) return json(res, 400, { error: v.error });
+    json(res, 200, { ok: true, token: v.token }); });
   if (url === '/api/email/code' && req.method === 'POST') return body(req, d => {
     if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
     if (db.settings.emailCode === false) return json(res, 403, { error: '邮箱验证码已关闭，请用密码登录注册' });
@@ -1553,7 +1689,7 @@ http.createServer((req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json(res, 400, { error: '邮箱格式不对' });
     if (!rateLimit('emailcode|' + ipOf(req), 15, 10 * 60 * 1000))
       return json(res, 429, { error: '请求太频繁了，稍后再试' });
-    if (!verifyCaptcha(d)) return json(res, 400, { error: '图形验证码不对或已过期，请刷新后重填' });
+    if (!verifyCaptcha(d)) return json(res, 400, { error: '请先完成图片滑块验证' });
     const now = Date.now(), prev = emailCodes[email];
     if (prev && now - prev.lastSent < 60 * 1000) return json(res, 429, { error: '发得太频繁了，1分钟后再试' });
     if (!process.env.RESEND_API_KEY && process.env.FEILIAO_EMAIL_CODE_TEST !== '1')
@@ -1581,7 +1717,6 @@ http.createServer((req, res) => {
     if (db.settings.register === false) return json(res, 403, { error: '注册已关闭，请联系管理员' });
     if (!rateLimit('register|' + ipOf(req), 30, 60 * 60 * 1000))
       return json(res, 429, { error: '注册太频繁了，稍后再试' });
-    if (!verifyCaptcha(d)) return json(res, 400, { error: '图形验证码不对或已过期，请刷新后重填' });
     const id = classifyId(d.username || d.identifier || d.email || d.phone);
     const password = String(d.password || '');
     const nick = String(d.nick || '').trim().slice(0, 20);
@@ -1609,14 +1744,9 @@ http.createServer((req, res) => {
     if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
     const id = classifyId(d.username || d.identifier || d.email || d.phone);
     const acc = id && findAccount(id);
-    const failKey = ipOf(req) + '|' + String(d.username || d.identifier || d.email || d.phone || '').trim().toLowerCase();
-    if (captchaOn() && loginFailCount(failKey) >= 3 && !verifyCaptcha(d))
-      return json(res, 400, { error: '登录失败次数较多，请先输入图形验证码', captchaRequired: true });
-    if (!acc || !acc.hash || hashPw(String(d.password || ''), acc.salt) !== acc.hash) {
-      const c = noteLoginFail(failKey);
-      return json(res, 401, { error: '账号或密码不对', captchaRequired: captchaOn() && c >= 3 }); }
+    if (!acc || !acc.hash || hashPw(String(d.password || ''), acc.salt) !== acc.hash)
+      return json(res, 401, { error: '账号或密码不对' });
     if (acc.banned) return json(res, 403, { error: '账号已被封禁' });
-    delete loginFails[failKey];
     const token = makeToken(acc.username);
     json(res, 200, { ok: true, token, user: publicAccount(acc) });
   });
