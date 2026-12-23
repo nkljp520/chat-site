@@ -468,6 +468,9 @@ padding:6px 10px calc(6px + env(safe-area-inset-bottom))}
 .adm-tag.grey{background:#f2f2f2;color:#888}
 #maintBox{position:fixed;inset:0;background:#fff;z-index:45;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px;color:#333}
 #maintBox .biglogo{width:72px;height:72px;border-radius:18px;background:#07c160;font-size:36px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+#admin{z-index:60}
+#adminPwBox{z-index:70}
+#adminPwErr{color:#fa5151;font-size:13px;min-height:18px;margin:6px 0}
 @media (max-width:700px){.adm-wrap{flex-direction:column}.adm-nav{position:fixed;bottom:0;left:0;right:0;top:auto;width:100%;min-height:0;display:grid;grid-template-columns:repeat(4,1fr);overflow:hidden;border-right:0;border-top:1px solid #e5e5e5;z-index:6;padding:0 0 env(safe-area-inset-bottom)}
 .adm-nav button{min-width:0;white-space:nowrap;text-align:center;padding:11px 2px;font-size:13px;line-height:1.3}.adm-nav button.on{box-shadow:inset 0 3px 0 #07c160}
 .adm-main{width:100%;padding:12px 12px 128px}}
@@ -619,6 +622,12 @@ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 <div id="callState">—</div>
 <div id="callBtns"></div>
 <p class="hint">通话需要双方同时打开飞聊页面，对方昵称要填对。</p></div></div>
+
+<div class="modal" id="adminPwBox"><div class="card"><h3>🛠️ 管理员登录</h3>
+<input type="password" id="adminPwInp" placeholder="管理员密码" autocomplete="current-password" onkeydown="if(event.key==='Enter')submitAdminPw()">
+<div id="adminPwErr"></div>
+<button style="width:100%" onclick="submitAdminPw()">进入后台</button>
+<button class="ghost" style="width:100%;margin-top:8px" onclick="closeModal('adminPwBox')">取消</button></div></div>
 
 <div id="maintBox"><div class="biglogo">✈️</div><h2>维护中</h2>
 <p class="hint">站点正在维护，暂时不能聊天，请稍后再来。</p>
@@ -1080,9 +1089,22 @@ await post('/api/moments',{action:'delete',id,nick});loadMoments()}
 let adminPw=sessionStorage.getItem('adminPw')||'';
 let admMod='overview',admCache={};
 const ADM_MODS=[['overview','📊 概览'],['users','👥 用户'],['messages','💬 消息'],['rooms','👨‍👩‍👧 群聊'],['moments','🌈 朋友圈'],['announce','📢 公告'],['settings','⚙️ 设置'],['data','💾 数据']];
-async function openAdmin(){document.getElementById('admin').style.display='block';
-if(!adminPw){adminPw=prompt('管理员密码')||'';if(adminPw)sessionStorage.setItem('adminPw',adminPw)}
-renderAdmin()}
+function openAdmin(){if(adminPw){document.getElementById('admin').style.display='block';renderAdmin();return}
+document.getElementById('adminPwErr').textContent='';
+document.getElementById('adminPwInp').value='';
+document.getElementById('adminPwBox').style.display='flex';
+setTimeout(()=>document.getElementById('adminPwInp').focus(),50)}
+async function submitAdminPw(){const pw=document.getElementById('adminPwInp').value.trim();
+const err=document.getElementById('adminPwErr');
+if(!pw){err.textContent='请输入管理员密码';return}
+err.textContent='验证中…';
+try{const r=await fetch('/api/admin/overview',{method:'POST',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({password:pw})});
+if(!r.ok){err.textContent='管理员密码不对';return}
+adminPw=pw;sessionStorage.setItem('adminPw',pw);
+closeModal('adminPwBox');
+document.getElementById('admin').style.display='block';renderAdmin()
+}catch(e){err.textContent='网络错误，请重试'}}
 function closeAdmin(){document.getElementById('admin').style.display='none';loadAuthConfig();load()}
 function adminLogout(){adminPw='';sessionStorage.removeItem('adminPw');closeAdmin()}
 async function adminApi(action,extra){const r=await fetch('/api/admin/'+action,{method:'POST',headers:{'Content-Type':'application/json'},
