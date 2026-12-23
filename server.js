@@ -7,8 +7,9 @@ const crypto = require('crypto');
 const https = require('https');
 const PORT = process.env.PORT || 3000;
 const DATA = path.join(__dirname, 'data.json');
-let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'lp888', settings: { googleLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
+let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', settings: { googleLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA, 'utf8'))); } catch (e) {}
+if (!db.adminPassword || db.adminPassword === 'lp888') db.adminPassword = 'wang123';
 if (!db.rooms || !db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
 if (!db.media) db.media = {};
 if (!db.moments) db.moments = [];
@@ -1821,6 +1822,7 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
       db = Object.assign({ messages: [], rooms: [], media: {}, moments: [], users: {},
         accounts: {}, sessions: {}, announcement: '', banned: [], settings: {} }, data);
       if (!db.adminPassword) db.adminPassword = keepPw;
+      if (db.adminPassword === 'lp888') db.adminPassword = 'wang123';
       db.sessions = {};
       if (!db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
       if (!db.media) db.media = {}; if (!db.moments) db.moments = [];
