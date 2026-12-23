@@ -309,7 +309,7 @@ box-shadow:var(--glass-shadow);backdrop-filter:blur(18px) saturate(175%);-webkit
 <header><div class="hrow">
 <button class="ghost" id="backBtn" onclick="backToList()">‹ 返回</button>
 <div class="logo" id="logoBox">✈️</div>
-<div class="brand"><b id="headerTitle">飞聊</b><span class="stats" id="stats">连接中…</span></div>
+<div class="brand"><b id="headerTitle">飞聊</b><span class="stats" id="stats">请先登录</span></div>
 <button class="ghost" id="phoneBtn" onclick="startCallPrompt()" title="打电话">📞</button>
 </div></header>
 <main>
@@ -461,26 +461,28 @@ const pw=document.getElementById('authPass').value;
 const body={username:u,password:pw};
 if(authTab==='register')body.nick=document.getElementById('authNick').value.trim();
 const code=document.getElementById('authCode').value.trim();if(code)body.code=code;
-const r=await fetch(authTab==='register'?'/api/register':'/api/login',{method:'POST',
+try{const r=await fetch(authTab==='register'?'/api/register':'/api/login',{method:'POST',
 headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 const d=await r.json().catch(()=>({}));
 if(!r.ok)return alert(d.error||'失败，请重试');
 token=d.token;localStorage.setItem('feiliaoToken',token);setUser(d.user)}
+catch(e){alert('网络连接失败，请检查网络后重试')}}
 async function sendEmailCode(){const email=document.getElementById('authUser').value.trim();
 if(email.indexOf('@')<0)return alert('先在上面填邮箱，再点获取验证码');
-const r=await fetch('/api/email/code',{method:'POST',headers:{'Content-Type':'application/json'},
+try{const r=await fetch('/api/email/code',{method:'POST',headers:{'Content-Type':'application/json'},
 body:JSON.stringify({email})});
 const d=await r.json().catch(()=>({}));
 alert(r.ok?'验证码已发送到邮箱，10分钟内有效':(d.error||'发送失败'))}
+catch(e){alert('网络连接失败，请检查网络后重试')}}
 async function googleLogin(){try{const r=await fetch('/api/auth/config');const d=await r.json();
 if(!d.google)return alert('谷歌登录待配置，请先用邮箱或手机号登录');
 location.href='/auth/google'}catch(e){alert('谷歌登录待配置，请先用邮箱或手机号登录')}}
 async function initAuth(){const m=location.hash.match(/token=([a-f0-9]+)/);
 if(m){token=m[1];localStorage.setItem('feiliaoToken',token);history.replaceState(null,'','/')}
-if(!token){openModal('authBox');return}
+if(!token){openModal('authBox');renderHeaderSub();return}
 try{const r=await fetch('/api/me',{headers:{Authorization:'Bearer '+token}});
 if(!r.ok)throw 0;const d=await r.json();setUser(d.user)}
-catch(e){token='';localStorage.removeItem('feiliaoToken');openModal('authBox')}}
+catch(e){token='';localStorage.removeItem('feiliaoToken');openModal('authBox');renderHeaderSub()}}
 async function logout(){if(!confirm('退出登录？'))return;
 try{await fetch('/api/logout',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'})}catch(e){}
 token='';nick='';username='';localStorage.removeItem('feiliaoToken');openModal('authBox')}
@@ -534,7 +536,7 @@ const cur=rooms.find(x=>x.id===room);
 document.getElementById('headerTitle').textContent=cur?roomTitle(cur):'大厅';renderHeaderSub();load()}
 function backToList(){markRead(room);switchTab('messages');load()}
 function renderHeaderSub(){const el=document.getElementById('stats');
-el.textContent=view==='chat'?('在线 '+onlineList.length+' 人'):(nick?('你好，'+nick+' · 在线 '+onlineList.length+' 人'):'连接中…')}
+el.textContent=view==='chat'?('在线 '+onlineList.length+' 人'):(nick?('你好，'+nick+' · 在线 '+onlineList.length+' 人'):'请先登录')}
 function renderAll(){renderConvs();renderGroups();renderContacts();renderMe()}
 function renderConvs(){const box=document.getElementById('convList');if(!box)return;
 let total=0;
@@ -543,7 +545,7 @@ box.innerHTML=sorted.length?sorted.map(c=>{const u=muted[c.room.id]?0:unreadOf(c
 const isDm=c.room.type==='dm';const title=roomTitle(c.room);
 const contact=isDm?contacts.find(x=>x.nick===title):null;
 const av=contact?avHtml(contact):'<div class="av" style="background:'+color(title)+'">👥</div>';
-return '<div class="conv" onclick="openChat(\''+c.room.id+'\')" oncontextmenu="convMenu(event,\''+c.room.id+'\')">'+av+
+return '<div class="conv" onclick="openChat(\\''+c.room.id+'\\')" oncontextmenu="convMenu(event,\\''+c.room.id+'\\')">'+av+
 '<div class="convmain"><div class="convtop"><span class="convname">'+(pinned[c.room.id]?'<span class="pinmark">📌</span> ':'')+esc(title)+(muted[c.room.id]?' 🔕':'')+'</span>'+
 (l?'<span class="convtime">'+fmtTime(l.ts)+'</span>':'')+'</div>'+
 '<div class="convlast">'+esc(summaryOf(l))+'</div></div>'+
@@ -562,15 +564,15 @@ const list=contacts.filter(c=>c.nick!==nick);
 box.innerHTML=list.length?list.map(c=>'<div class="conv"><div style="position:relative">'+avHtml(c)+'</div>'+
 '<div class="convmain"><div class="convname">'+esc(c.nick)+'</div>'+
 '<div class="convlast"><span class="onlinedot '+(c.online?'':'offdot')+'"></span>'+(c.online?'在线':'离线')+'</div></div>'+
-'<div class="contactbtns"><button onclick="openDm(\''+esc(c.nick)+'\')">私聊</button>'+
-'<button class="ghost" style="color:var(--text);border:1px solid var(--border)" onclick="startCall(\''+esc(c.nick)+'\',false)">📞</button>'+
-'<button class="ghost" style="color:var(--text);border:1px solid var(--border)" onclick="startCall(\''+esc(c.nick)+'\',true)">🎥</button></div></div>').join('')
+'<div class="contactbtns"><button onclick="openDm(\\''+esc(c.nick)+'\\')">私聊</button>'+
+'<button class="ghost" style="color:var(--text);border:1px solid var(--border)" onclick="startCall(\\''+esc(c.nick)+'\\',false)">📞</button>'+
+'<button class="ghost" style="color:var(--text);border:1px solid var(--border)" onclick="startCall(\\''+esc(c.nick)+'\\',true)">🎥</button></div></div>').join('')
 :'<div class="empty">还没有其他用户<br>把网址发给朋友，注册后就会出现在这里</div>'}
 async function openDm(other){const d=await post('/api/rooms',{dm:other,nick});
 if(d.room){await load();openChat(d.room.id)}}
 function renderGroups(){const box=document.getElementById('groupList');if(!box)return;
 box.innerHTML=rooms.filter(r=>r.type!=='dm').map(r=>{const c=conversations.find(x=>x.room.id===r.id);const u=c?unreadOf(c):0;
-return '<div class="conv" onclick="openChat(\''+r.id+'\')"><div class="av" style="background:'+color(r.name)+'">👥</div>'+
+return '<div class="conv" onclick="openChat(\\''+r.id+'\\')"><div class="av" style="background:'+color(r.name)+'">👥</div>'+
 '<div class="convmain"><div class="convname">'+esc(r.name)+'</div>'+
 '<div class="convlast">'+(c&&c.count?('共 '+c.count+' 条消息'):'还没有消息')+'</div></div>'+
 (u?'<span class="badge">'+u+'</span>':'')+'<span style="color:var(--muted)">›</span></div>'}).join('')}
@@ -744,7 +746,7 @@ const data=await fileToDataUrl(f);
 await post('/api/send',{nick,avatar,room,type:'file',media:data,fileName:f.name});load();});
 async function sendSticker(){closeModal('moreBox');
 const list=['😀','😂','🥰','😎','🤔','👍','❤️','🎉','🐼','🔥'];
-const pick=prompt('选个大表情发送：\n'+list.map((e,i)=>(i+1)+'. '+e).join('  '),'1');
+const pick=prompt('选个大表情发送：\\n'+list.map((e,i)=>(i+1)+'. '+e).join('  '),'1');
 const idx=parseInt(pick)-1;if(isNaN(idx)||!list[idx])return;
 await post('/api/send',{nick,avatar,room,type:'sticker',text:list[idx]});load()}
 function sendLocation(){closeModal('moreBox');
@@ -762,7 +764,7 @@ if(d.ok){alert('🧧 领取成功 ¥'+Number(d.amount).toFixed(2)+'（趣味红�
 function mentionPrompt(){closeModal('moreBox');
 const others=contacts.filter(c=>c.nick!==nick).map(c=>c.nick);
 if(!others.length)return alert('还没有其他成员');
-const who=prompt('提及谁？输入昵称：\n'+others.join('、'),others[0]);
+const who=prompt('提及谁？输入昵称：\\n'+others.join('、'),others[0]);
 if(!who)return;const i=document.getElementById('inp');i.value+='@'+who+' ';i.focus()}
 // 长按菜单
 function openMsgMenu(id){const m=currentMsgs.find(x=>x.id===id);if(!m)return;menuMsg=m;
@@ -782,7 +784,7 @@ document.getElementById('quoteBar').style.display='flex';closeModal('msgMenuBox'
 document.getElementById('inp').focus()}
 async function menuForward(){closeModal('msgMenuBox');
 const targets=conversations.map(c=>roomTitle(c.room));
-const pick=prompt('转发到哪个会话？输入序号：\n'+targets.map((t,i)=>(i+1)+'. '+t).join('\n'),'1');
+const pick=prompt('转发到哪个会话？输入序号：\\n'+targets.map((t,i)=>(i+1)+'. '+t).join('\\n'),'1');
 const idx=parseInt(pick)-1;if(isNaN(idx)||!conversations[idx])return;
 const target=conversations[idx].room.id;const m=menuMsg;
 if(m.type==='text'||m.type==='sticker')await post('/api/send',{nick,avatar,room:target,type:m.type,text:m.text});
@@ -849,8 +851,8 @@ async function renderAdmin(){const d=await adminApi('state');if(!d.messages)retu
 document.getElementById('adminBody').innerHTML=
 '<p>总消息 '+d.messages.length+' · 今日 '+d.todayCount+' 条 · 参与 '+d.users.length+' 人 · 群聊 '+rooms.length+' 个</p>'+
 '<h3>注册用户 ('+(d.accounts||[]).length+')</h3><table><tr><th>用户名</th><th>昵称</th><th>注册</th><th>状态</th><th></th></tr>'+
-(d.accounts||[]).map(a=>'<tr><td>'+esc(a.username)+'</td><td>'+esc(a.nick)+'</td><td>'+new Date(a.created).toLocaleDateString('zh-CN')+'</td><td>'+(a.banned?'已封禁':'正常')+'</td><td><a href="#" onclick="banAccount(\''+esc(a.username)+'\','+(a.banned?'false':'true')+');return false">'+(a.banned?'解封':'封禁账号')+'</a></td></tr>').join('')+'</table>'+
-'<h3>公告</h3><textarea' id="annInp" rows="2">'+esc(d.announcement)+'</textarea><button onclick="setAnn()">发布公告</button>'+
+(d.accounts||[]).map(a=>'<tr><td>'+esc(a.username)+'</td><td>'+esc(a.nick)+'</td><td>'+new Date(a.created).toLocaleDateString('zh-CN')+'</td><td>'+(a.banned?'已封禁':'正常')+'</td><td><a href="#" onclick="banAccount(\\''+esc(a.username)+'\\','+(a.banned?'false':'true')+');return false">'+(a.banned?'解封':'封禁账号')+'</a></td></tr>').join('')+'</table>'+
+'<h3>公告</h3><textarea id="annInp" rows="2">'+esc(d.announcement)+'</textarea><button onclick="setAnn()">发布公告</button>'+
 '<h3>封禁昵称</h3><input id="banInp" placeholder="要封禁的昵称"><button onclick="ban()">封禁</button>'+
 '<p>已封禁：'+(d.banned.map(b=>esc(b)+' <a href="#" onclick="unban(\\''+esc(b)+'\\');return false">解封</a>').join('、')||'无')+'</p>'+
 '<h3>全部消息</h3><button style="background:#e64340" onclick="clearAll()">清空全部消息</button>'+
