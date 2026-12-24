@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const https = require('https');
+const zlib = require('zlib');
 const PORT = process.env.PORT || 3000;
 const DATA = path.join(__dirname, 'data.json');
 let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', settings: { googleLogin: true, githubLogin: true, microsoftLogin: true, passwordLogin: true, phoneLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
@@ -1544,7 +1545,7 @@ if(!confirm('再次确认：现有用户、消息将被文件内容替换。'))r
 let data;try{data=JSON.parse(await f.text())}catch(e){return alert('文件不是有效的 JSON')}
 const d=await adminApi('import',{data});
 if(d.ok){alert('导入恢复成功');loadAuthConfig();renderAdmin()}}
-load();setInterval(load,2500);
+load();setInterval(()=>{if(!document.hidden)load()},4000);
 </script></body></html>`;
 
 const ADMIN_HTML = HTML.replace('<title>飞聊</title>', '<title>飞聊管理后台</title>')
@@ -1616,7 +1617,26 @@ const TERMS_HTML = policyPage('服务条款',
   '<h2>七、条款变更</h2><p>本站可能更新本条款，更新后会在本页面公布，继续使用本站即视为同意更新后的条款。</p>' +
   '<h2>八、联系我们</h2><p>对本条款有疑问，或需要举报违规内容、删除账号，请在站内联系管理员。</p>');
 
-function json(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); }
+function json(res, code, obj) { const body = JSON.stringify(obj);
+  const ae = res._req ? String(res._req.headers['accept-encoding'] || '') : '';
+  if (body.length > 1024 && ae.includes('gzip')) {
+    const gz = zlib.gzipSync(body);
+    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Encoding': 'gzip', 'Content-Length': gz.length, 'Vary': 'Accept-Encoding' });
+    return res.end(gz); }
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(body); }
+const htmlCache = {};
+function sendHtml(req, res, html) {
+  let c = htmlCache[html.length];
+  if (!c || c.html !== html) { c = { html, gz: zlib.gzipSync(html),
+    etag: '"' + crypto.createHash('sha1').update(html).digest('hex').slice(0, 16) + '"' };
+    htmlCache[html.length] = c; }
+  if (req.headers['if-none-match'] === c.etag) { res.writeHead(304, { 'ETag': c.etag }); return res.end(); }
+  const ae = String(req.headers['accept-encoding'] || '');
+  if (ae.includes('gzip')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8',
+    'Content-Encoding': 'gzip', 'Content-Length': c.gz.length, 'ETag': c.etag,
+    'Cache-Control': 'no-cache', 'Vary': 'Accept-Encoding' }); return res.end(c.gz); }
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'ETag': c.etag, 'Cache-Control': 'no-cache' });
+  return res.end(html); }
 const MAX_BODY = 16 * 1024 * 1024;
 function body(req, cb) {
   let s = '', size = 0, over = false;
@@ -1838,6 +1858,7 @@ function oauthStart(provider, res) {
 }
 
 http.createServer((req, res) => {
+  res._req = req;
   const _wh = res.writeHead.bind(res);
   res.writeHead = (code, headers) => _wh(code, Object.assign({
     'X-Content-Type-Options': 'nosniff',
@@ -1852,11 +1873,11 @@ http.createServer((req, res) => {
   const host = String(req.headers.host || '').toLowerCase();
   if (url === '/admin' || url === '/admin.html' || host.startsWith('admin.')) {
     if (url.startsWith('/api/') || url.startsWith('/auth/')) { /* fall through */ }
-    else { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(ADMIN_HTML); }
+    else { return sendHtml(req, res, ADMIN_HTML); }
   }
-  if (url === '/' || url === '/index.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(HTML); }
-  if (url === '/privacy' || url === '/privacy.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(PRIVACY_HTML); }
-  if (url === '/terms' || url === '/terms.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TERMS_HTML); }
+  if (url === '/' || url === '/index.html') { return sendHtml(req, res, HTML); }
+  if (url === '/privacy' || url === '/privacy.html') { return sendHtml(req, res, PRIVACY_HTML); }
+  if (url === '/terms' || url === '/terms.html') { return sendHtml(req, res, TERMS_HTML); }
   if (url === '/api/config' || url === '/api/auth/config') {
     const configured = !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
     const ghConfigured = !!(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET);
@@ -2067,7 +2088,7 @@ http.createServer((req, res) => {
     if (!item) { res.writeHead(404); return res.end('not found'); }
     const buf = Buffer.from(item.data, 'base64');
     const dl = u.searchParams.get('download');
-    res.writeHead(200, { 'Content-Type': item.mime, 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=86400', ...(dl ? { 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(dl) } : {}) });
+    res.writeHead(200, { 'Content-Type': item.mime, 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=31536000, immutable', ...(dl ? { 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(dl) } : {}) });
     return res.end(buf);
   }
   if (url === '/api/state') { const acc = requireAuth(req, res); if (!acc) return;
@@ -2075,15 +2096,15 @@ http.createServer((req, res) => {
     const nick = acc.nick;
 presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', lastSeen: Date.now() };
     const now = Date.now();
-    const online = Object.keys(presence).filter(n => now - presence[n] < 10000);
+    const online = Object.keys(presence).filter(n => now - presence[n] < 15000);
     let sig = [];
     if (nick && signals[nick]) { sig = signals[nick]; signals[nick] = []; }
-    const msgs = db.messages.filter(m => (m.room || 'hall') === room).slice(-200).map(publicMsg);
+    const msgs = db.messages.filter(m => (m.room || 'hall') === room).slice(-100).map(publicMsg);
     const visibleRooms = db.rooms.filter(r => r.type !== 'dm' || (r.members || []).includes(nick));
     const conversations = visibleRooms.map(r => {
       const rm = db.messages.filter(m => (m.room || 'hall') === r.id);
       const last = rm.length ? publicMsg(rm[rm.length - 1]) : null;
-      return { room: r, count: rm.length, last, times: rm.slice(-500).map(m => [m.ts, m.nick]) };
+      return { room: r, count: rm.length, last, times: rm.slice(-100).map(m => [m.ts, m.nick]) };
     });
     const contacts = Object.values(db.accounts).filter(a => !a.banned).map(a => ({ nick: a.nick, username: a.username, avatar: a.avatar || '', lastSeen: (db.users[a.nick] || {}).lastSeen || a.created, online: online.includes(a.nick) }))
       .sort((a, b) => (b.online - a.online) || (b.lastSeen - a.lastSeen));
