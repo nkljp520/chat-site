@@ -59,6 +59,9 @@ function rateLimit(key, max, windowMs) { const now = Date.now();
   const arr = (rateBuckets[key] || []).filter(t => now - t < windowMs);
   if (arr.length >= max) { rateBuckets[key] = arr; return false; }
   arr.push(now); rateBuckets[key] = arr; return true; }
+function ratePeek(key, max, windowMs) { const now = Date.now();
+  const arr = (rateBuckets[key] || []).filter(t => now - t < windowMs);
+  rateBuckets[key] = arr; return arr.length < max; }
 function cleanupSlider() { const now = Date.now();
   Object.keys(sliderChallenges).forEach(k => { if (sliderChallenges[k].exp < now) delete sliderChallenges[k]; });
   Object.keys(sliderTokens).forEach(k => { if (sliderTokens[k] < now) delete sliderTokens[k]; }); }
@@ -979,12 +982,12 @@ alert('验证码已发送到 '+email+'，请查收最新一封邮件，15分钟�
 else alert(d.error||'发送失败')}
 catch(e){alert('网络连接失败，请检查网络后重试')}}
 async function loadAuthConfig(){try{const r=await fetch('/api/config');const d=await r.json();siteCfg=d;
-const off=d.googleEnabled===false;
+const off=d.googleEnabled===false||d.googleConfigured===false;
 document.getElementById('googleBtn').style.display=off?'none':'';
-document.getElementById('githubBtn').style.display=d.githubEnabled===false?'none':'';
-document.getElementById('microsoftBtn').style.display=d.microsoftEnabled===false?'none':'';
+document.getElementById('githubBtn').style.display=(d.githubEnabled===false||d.githubConfigured===false)?'none':'';
+document.getElementById('microsoftBtn').style.display=(d.microsoftEnabled===false||d.microsoftConfigured===false)?'none':'';
 document.getElementById('authDivider').style.display=
-(off&&d.githubEnabled===false&&d.microsoftEnabled===false)?'none':'';
+((off)&&(d.githubEnabled===false||d.githubConfigured===false)&&(d.microsoftEnabled===false||d.microsoftConfigured===false))?'none':'';
 if(d.siteName){document.title=d.siteName;document.getElementById('authTitle').textContent=d.siteName;
 if(view!=='chat'&&view!=='moments')document.getElementById('headerTitle').textContent=d.siteName}
 const regOff=d.register===false;
@@ -1640,6 +1643,7 @@ function makeToken(username) { const t = crypto.randomBytes(32).toString('hex');
 function authUser(req) { const h = req.headers.authorization || '';
   const t = h.startsWith('Bearer ') ? h.slice(7) : '';
   const sess = t && db.sessions[t]; if (!sess) return null;
+  if (Date.now() - (sess.ts || 0) > 30 * 24 * 3600 * 1000) { delete db.sessions[t]; save(); return null; }
   const acc = db.accounts[sess.username];
   if (!acc || acc.banned) return null;
   return acc; }
@@ -1834,6 +1838,15 @@ function oauthStart(provider, res) {
 }
 
 http.createServer((req, res) => {
+  const _wh = res.writeHead.bind(res);
+  res.writeHead = (code, headers) => _wh(code, Object.assign({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+    'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=(self)',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' data: blob:; connect-src 'self' https: wss:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com https://github.com https://login.microsoftonline.com"
+  }, headers || {}));
   const u = new URL(req.url, 'http://x');
   const url = u.pathname;
   const host = String(req.headers.host || '').toLowerCase();
@@ -1905,7 +1918,7 @@ http.createServer((req, res) => {
   if (url === '/api/register' && req.method === 'POST') return body(req, d => {
     if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
     if (db.settings.register === false) return json(res, 403, { error: '注册已关闭，请联系管理员' });
-    if (!rateLimit('register|' + ipOf(req), 30, 60 * 60 * 1000))
+    if (!rateLimit('register|' + ipOf(req), 10, 60 * 60 * 1000))
       return json(res, 429, { error: '注册太频繁了，稍后再试' });
     const id = classifyId(d.username || d.identifier || d.email || d.phone);
     const password = String(d.password || '');
@@ -1939,9 +1952,13 @@ http.createServer((req, res) => {
     const id = classifyId(d.username || d.identifier || d.email || d.phone);
     if (id && id.kind === 'phone' && db.settings.phoneLogin === false)
       return json(res, 403, { error: '手机号登录已关闭，请用邮箱或用户名登录' });
+    const loginKey = 'loginfail|' + ipOf(req);
+    if (!ratePeek(loginKey, 10, 10 * 60 * 1000))
+      return json(res, 429, { error: '登录失败太多次，请10分钟后再试' });
     const acc = id && findAccount(id);
-    if (!acc || !acc.hash || hashPw(String(d.password || ''), acc.salt) !== acc.hash)
-      return json(res, 401, { error: '账号或密码不对' });
+    if (!acc || !acc.hash || hashPw(String(d.password || ''), acc.salt) !== acc.hash) {
+      rateLimit(loginKey, 1000, 10 * 60 * 1000);
+      return json(res, 401, { error: '账号或密码不对' }); }
     if (acc.banned) return json(res, 403, { error: '账号已被封禁' });
     const token = makeToken(acc.username);
     json(res, 200, { ok: true, token, user: publicAccount(acc) });
@@ -2091,7 +2108,10 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     db.rooms.push(room); save();
     json(res, 200, { ok: true, room });
   }); }
-  if (url === '/api/send' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return; return body(req, d => {
+  if (url === '/api/send' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return;
+    if (!rateLimit('send|' + acc.username, 60, 60 * 1000))
+      return json(res, 429, { error: '发得太快了，稍等一下' });
+    return body(req, d => {
     const nick = acc.nick;
     const type = ['text', 'image', 'video', 'audio', 'file', 'sticker', 'location', 'redpacket'].includes(d.type) ? d.type : 'text';
     const room = db.rooms.some(r => r.id === d.room) ? d.room : 'hall';
@@ -2184,7 +2204,14 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     save(); json(res, 200, { ok: true, id: mo.id });
   }); }
   if ((url === '/api/admin' || url.startsWith('/api/admin/')) && req.method === 'POST') return body(req, d => {
-    if (d.password !== db.adminPassword) return json(res, 401, { error: '管理员密码不对' });
+    const admKey = 'adminfail|' + ipOf(req);
+    if (!ratePeek(admKey, 5, 15 * 60 * 1000))
+      return json(res, 429, { error: '管理员密码错误太多次，已锁定15分钟' });
+    const given = Buffer.from(String(d.password || ''));
+    const real = Buffer.from(String(db.adminPassword || ''));
+    if (given.length !== real.length || !crypto.timingSafeEqual(given, real)) {
+      rateLimit(admKey, 1000, 15 * 60 * 1000);
+      return json(res, 401, { error: '管理员密码不对' }); }
     const action = url.startsWith('/api/admin/') ? url.slice('/api/admin/'.length) : d.action;
     if (action === 'overview') return json(res, 200, adminOverview());
     if (action === 'users') return json(res, 200, { ok: true,
