@@ -318,6 +318,45 @@ function parseDdg(html) {
   }
   return out;
 }
+
+// ===== 音乐：Audius 官方公开API（免key，完整播放）=====
+const musicCache = {};
+async function musicGet(url) {
+  try {
+    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'zh-CN,zh;q=0.9' },
+      signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (e) { return null; }
+}
+function normSong(t) {
+  // 只留真能完整播放的：is_streamable 且 access.stream 且无付费/门槛条件
+  if (!t || !t.id || t.is_streamable === false) return null;
+  if (t.access && t.access.stream === false) return null;
+  if (t.stream_conditions) return null;
+  const art = t.artwork || {};
+  return { id: String(t.id), title: t.title || '', artist: (t.user && t.user.name) || '',
+    album: t.genre || '', cover: art['480x480'] || art['150x150'] || '',
+    preview: 'https://api.audius.co/v1/tracks/' + encodeURIComponent(t.id) + '/stream?app_name=feiliao',
+    duration: t.duration || 0, plays: t.play_count || 0 };
+}
+async function fetchMusicSearch(q) {
+  const key = 's|' + q; const hit = musicCache[key];
+  if (hit && Date.now() - hit.ts < 10 * 60 * 1000) return hit.songs;
+  const d = await musicGet('https://api.audius.co/v1/tracks/search?query=' +
+    encodeURIComponent(q) + '&limit=40&app_name=feiliao');
+  const songs = ((d && d.data) || []).map(normSong).filter(Boolean).slice(0, 30);
+  if (songs.length) musicCache[key] = { ts: Date.now(), songs };
+  return songs.length ? songs : (hit ? hit.songs : []);
+}
+async function fetchMusicHot() {
+  const hit = musicCache.hot;
+  if (hit && Date.now() - hit.ts < 60 * 60 * 1000) return hit.songs;
+  const d = await musicGet('https://api.audius.co/v1/tracks/trending?limit=40&app_name=feiliao');
+  const songs = ((d && d.data) || []).map(normSong).filter(Boolean).slice(0, 30);
+  if (songs.length) musicCache.hot = { ts: Date.now(), songs };
+  return songs.length ? songs : (hit ? hit.songs : []);
+}
 function fetchWebSearch(q) {
   return new Promise(resolve => {
     const hit = webSearchCache[q];
@@ -1203,6 +1242,39 @@ body.bigfont .bub{font-size:18px}body.bigfont .convname{font-size:18px}body.bigf
 .set-logout{margin:18px 0;background:var(--surface);color:#fa5151;text-align:center;padding:16px;font-size:16px;cursor:pointer}
 .set-logout:active{background:var(--surface2)}
 
+
+/* 音乐 */
+.mu-hero{margin:12px;border-radius:18px;padding:20px;color:#fff;background:linear-gradient(135deg,#fa5151,#e60026 55%,#8e0e2e);box-shadow:0 10px 26px rgba(230,0,38,.28)}
+.mu-hero h2{margin:0 0 4px;font-size:22px}.mu-hero p{margin:0;font-size:13px;opacity:.85}
+.mu-search{display:flex;gap:8px;margin:0 12px 6px}
+.mu-search input{flex:1;padding:11px 16px;border:0;border-radius:999px;background:var(--surface);color:var(--text);font-size:15px;outline:none;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.mu-search button{border:0;border-radius:999px;padding:0 20px;background:#e60026;color:#fff;font-size:15px;cursor:pointer}
+.mu-sec{margin:14px 16px 6px;font-size:16px;font-weight:700;color:var(--text)}
+.mu-list{margin:0 12px 110px;background:var(--surface);border-radius:16px;overflow:hidden}
+.mu-row{display:flex;align-items:center;gap:12px;padding:10px 14px;cursor:pointer;border-bottom:1px solid var(--border)}
+.mu-row:last-child{border-bottom:0}.mu-row:active{background:var(--surface2)}
+.mu-row.playing .mu-title{color:#e60026}
+.mu-cover{width:48px;height:48px;border-radius:9px;object-fit:cover;background:var(--surface2);flex:none}
+.mu-meta{flex:1;min-width:0}.mu-title{font-size:15.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mu-sub{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.mu-badge{font-size:10.5px;color:#e60026;border:1px solid #ffb3c0;border-radius:4px;padding:0 4px;margin-left:6px;vertical-align:1px}
+.mu-play{width:34px;height:34px;border-radius:50%;border:1.5px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--muted);flex:none;font-size:13px}
+.mu-row.playing .mu-play{border-color:#e60026;color:#e60026}
+.mu-empty{padding:44px 20px;text-align:center;color:var(--muted);font-size:14px;line-height:1.8}
+#musicBar{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:70;display:none;align-items:center;gap:11px;padding:9px 13px;border-radius:999px;background:rgba(28,28,32,.92);backdrop-filter:blur(16px) saturate(160%);-webkit-backdrop-filter:blur(16px) saturate(160%);color:#fff;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+#musicBar.on{display:flex}
+html.desktop #musicBar{left:auto;right:24px;width:420px;bottom:24px}
+#muBarCover{width:42px;height:42px;border-radius:50%;object-fit:cover;flex:none;background:#333}
+#muBarCover.spin{animation:murot 9s linear infinite}
+@keyframes murot{to{transform:rotate(360deg)}}
+.mu-bar-meta{flex:1;min-width:0}
+.mu-bar-title{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mu-bar-sub{font-size:11.5px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mu-prog{height:3px;background:rgba(255,255,255,.22);border-radius:2px;margin-top:6px;cursor:pointer}
+.mu-prog i{display:block;height:100%;width:0;background:#fa5151;border-radius:2px}
+.mu-btn{background:none;border:0;color:#fff;font-size:19px;cursor:pointer;padding:4px;flex:none;line-height:1}
+.mu-btn.main{width:40px;height:40px;border-radius:50%;background:#e60026;font-size:16px;display:flex;align-items:center;justify-content:center}
+
 /* 视频号 */
 #videoFeed{position:fixed;inset:0;background:#000;z-index:85;display:none;flex-direction:column}
 .vf-head{position:absolute;top:0;left:0;right:0;z-index:6;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;color:#fff;background:linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,.25) 70%,transparent)}
@@ -1677,6 +1749,7 @@ html.liquid .sheet-card{background:var(--liq-strong)}
 </div>
 <div class="wx-group">
 <div class="wx-row" onclick="openVideoFeed()"><span class="wx-ico" style="background:#fa5151"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></span><span class="wx-label">视频号</span><span class="wx-arrow">›</span></div>
+<div class="wx-row" onclick="openMusic()"><span class="wx-ico" style="background:#e60026"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><path d="M9 18V6l10-2v11"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15" r="2.5"/></svg></span><span class="wx-label">音乐</span><span class="wx-arrow">›</span></div>
 <div class="wx-row" onclick="openScan()"><span class="wx-ico" style="background:#10aeff"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M4 12h16"/></svg></span><span class="wx-label">扫一扫</span><span class="wx-arrow">›</span></div>
 <div class="wx-row" onclick="placeholderPage('摇一摇','📱','摇一摇即将上线<br>敬请期待')"><span class="wx-ico" style="background:#07c160"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M3 8l2 2M3 16l2-2M21 8l-2 2M21 16l-2-2"/></svg></span><span class="wx-label">摇一摇</span><span class="wx-arrow">›</span></div>
 </div>
@@ -1745,6 +1818,7 @@ html.liquid .sheet-card{background:var(--liq-strong)}
 </main>
 <nav id="tabbar"><div id="railAvatar" onclick="switchTab('me')"></div><button class="tab active" id="tab-messages" onclick="switchTab('messages')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 01-8 8H4l2-3a8 8 0 1115-5z"/><circle cx="8.5" cy="12" r=".7" fill="currentColor"/><circle cx="12.5" cy="12" r=".7" fill="currentColor"/><circle cx="16.5" cy="12" r=".7" fill="currentColor"/></svg></span>飞聊<span class="badge" id="tabBadge" style="display:none"></span></button><button class="tab" id="tab-contacts" onclick="switchTab('contacts')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>通讯录</button><button class="tab" id="tab-discover" onclick="switchTab('discover')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span>发现</button><button class="tab" id="tab-me" onclick="switchTab('me')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5c1.3-3.6 3.9-5.4 7-5.4s5.7 1.8 7 5.4"/></svg></span>我</button></nav>
 
+<div id="musicBar"><img id="muBarCover" alt=""><div class="mu-bar-meta"><div class="mu-bar-title" id="muBarTitle">—</div><div class="mu-bar-sub" id="muBarSub">—</div><div class="mu-prog" onclick="muSeek(event)"><i id="muProgFill"></i></div></div><button class="mu-btn" onclick="muStep(-1)" title="上一首">⏮</button><button class="mu-btn main" id="muToggleBtn" onclick="muToggle()">▶</button><button class="mu-btn" onclick="muStep(1)" title="下一首">⏭</button><button class="mu-btn" onclick="muClose()" title="关闭" style="font-size:15px;opacity:.7">✕</button></div>
 <div id="scanBox"><video id="scanVideo" playsinline muted autoplay onclick="scanTapFocus(event)"></video>
 <div class="scan-frame"></div><div id="scanFocusRing"></div><div id="scanRes"></div>
 <div class="scan-top"><button onclick="closeScan()">‹ 返回</button><span>扫一扫</span></div>
@@ -3100,6 +3174,62 @@ const d=await adminApi('import',{data});
 if(d.ok){alert('导入恢复成功');loadAuthConfig();renderAdmin()}}
 load();setInterval(()=>{if(!document.hidden)load()},4000);
 
+
+// ===== 音乐 =====
+let muList=[],muIdx=-1,muAudio=null,muMode='hot';
+function muFmt(sec){sec=Math.round(sec||0);const m=Math.floor(sec/60),x=sec%60;return m+':'+(x<10?'0':'')+x}
+function muEnsureAudio(){if(muAudio)return muAudio;muAudio=new Audio();muAudio.preload='auto';
+muAudio.addEventListener('timeupdate',()=>{const f=document.getElementById('muProgFill');if(f&&muAudio.duration)f.style.width=(muAudio.currentTime/muAudio.duration*100)+'%'});
+muAudio.addEventListener('ended',()=>muStep(1));
+muAudio.addEventListener('play',muSyncBar);muAudio.addEventListener('pause',muSyncBar);
+muAudio.addEventListener('error',()=>{if(muIdx>=0)alert('这首播放失败，换一首试试')});
+return muAudio}
+function openMusic(){openSubPage('音乐',box=>{
+box.innerHTML='<div class="mu-hero"><h2>🎵 飞聊音乐</h2><p>热门推荐 · 搜索歌曲 · 完整播放 · 来源 Audius</p></div>'
++'<div class="mu-search"><input id="muInp" placeholder="搜歌名 / 歌手" enterkeyhint="search" onkeydown="if(event.key===\\'Enter\\')muSearch()"><button onclick="muSearch()">搜索</button></div>'
++'<div class="mu-sec" id="muSec">🔥 热门推荐</div><div class="mu-list" id="muListBox"><div class="mu-empty">加载中…</div></div>';
+muLoadHot()})}
+function muRender(){const box=document.getElementById('muListBox');if(!box)return;
+if(!muList.length){box.innerHTML='<div class="mu-empty">没找到歌曲<br>换个关键词试试</div>';return}
+box.innerHTML=muList.map((s,i)=>'<div class="mu-row'+(i===muIdx?' playing':'')+'" onclick="muPlay('+i+')">'
++(s.cover?'<img class="mu-cover" src="'+esc(s.cover)+'" loading="lazy" alt="">':'<div class="mu-cover"></div>')
++'<div class="mu-meta"><div class="mu-title">'+esc(s.title)+(s.duration?'<span class="mu-badge">'+muFmt(s.duration)+'</span>':'')+'</div>'
++'<div class="mu-sub">'+esc(s.artist)+(s.album?' · '+esc(s.album):'')+'</div></div>'
++'<div class="mu-play">'+(i===muIdx&&muAudio&&!muAudio.paused?'❚❚':'▶')+'</div></div>').join('')}
+async function muFetch(path){const r=await fetch(path,{headers:{Authorization:'Bearer '+token}});return r.json()}
+async function muLoadHot(){muMode='hot';try{const d=await muFetch('/api/music/hot');
+if(d.songs&&d.songs.length){muList=d.songs;muIdx=-1;muRender()}
+else{const b=document.getElementById('muListBox');if(b)b.innerHTML='<div class="mu-empty">热门加载失败<br>检查网络后重新进入</div>'}}
+catch(e){const b=document.getElementById('muListBox');if(b)b.innerHTML='<div class="mu-empty">热门加载失败<br>检查网络后重新进入</div>'}}
+async function muSearch(){const inp=document.getElementById('muInp');const q=inp?inp.value.trim():'';
+if(!q){muLoadHot();const sec=document.getElementById('muSec');if(sec)sec.textContent='🔥 热门推荐';return}
+const sec=document.getElementById('muSec');if(sec)sec.textContent='搜索「'+q+'」';
+const b=document.getElementById('muListBox');if(b)b.innerHTML='<div class="mu-empty">搜索中…</div>';
+try{const d=await muFetch('/api/music/search?q='+encodeURIComponent(q));muMode='search';
+muList=d.songs||[];muIdx=-1;muRender()}
+catch(e){if(b)b.innerHTML='<div class="mu-empty">搜索失败，稍后再试</div>'}}
+function muPlay(i){const s=muList[i];if(!s)return;const a=muEnsureAudio();
+if(i===muIdx&&a.src){muToggle();return}
+muIdx=i;a.src=s.preview;a.play().catch(()=>alert('播放失败，点一下播放键再试'));
+muSyncBar();muRender()}
+function muToggle(){const a=muEnsureAudio();if(muIdx<0){if(muList.length)muPlay(0);return}
+if(a.paused)a.play().catch(()=>{});else a.pause();setTimeout(muSyncBar,60);setTimeout(muRender,60)}
+function muStep(d){if(!muList.length)return;const n=(muIdx+d+muList.length)%muList.length;muIdx=-1;muPlay(n)}
+function muSeek(ev){const a=muEnsureAudio();if(!a.duration)return;
+const r=ev.currentTarget.getBoundingClientRect();a.currentTime=a.duration*Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width))}
+function muClose(){if(muAudio){muAudio.pause();muAudio.removeAttribute('src');muAudio.load()}
+muIdx=-1;document.getElementById('musicBar').classList.remove('on');muRender()}
+function muSyncBar(){const bar=document.getElementById('musicBar');const s=muList[muIdx];
+if(!s){bar.classList.remove('on');return}
+bar.classList.add('on');
+document.getElementById('muBarTitle').textContent=s.title;
+document.getElementById('muBarSub').textContent=s.artist+(s.duration?' · '+muFmt(s.duration):'')+' · Audius';
+const cov=document.getElementById('muBarCover');if(s.cover&&cov.src!==s.cover)cov.src=s.cover;
+const playing=muAudio&&!muAudio.paused;
+cov.classList.toggle('spin',!!playing);
+document.getElementById('muToggleBtn').textContent=playing?'❚❚':'▶';
+if(document.getElementById('muListBox'))muRender()}
+
 // ===== 微信完整界面 =====
 let navStack=[];
 const ALL_PAGES=['messages','contacts','discover','me','groups','moments','sub','chat'];
@@ -3168,6 +3298,7 @@ const WX_APPS=[
 {name:'二维码生成',desc:'小程序 · 生成二维码',ico:'🔳',kw:'二维码 qr 生成',fn:()=>openQrGen()},
 {name:'天气',desc:'小程序 · 看天气',ico:'🌤️',kw:'天气 weather 气温',fn:()=>openWeather()},
 {name:'小程序',desc:'飞聊小程序中心',ico:'🧩',kw:'小程序 应用 app',fn:()=>openMini()},
+{name:'音乐',desc:'听歌 · 热门推荐',ico:'🎵',kw:'音乐 听歌 歌曲 music',fn:()=>openMusic()},
 {name:'视频号',desc:'刷视频 · B站热门',ico:'🎬',kw:'视频号 视频 刷视频 bilibili b站',fn:()=>openVideoFeed()},
 {name:'扫一扫',desc:'扫二维码',ico:'📷',kw:'扫一扫 扫码 二维码 相机',fn:()=>openScan()},
 {name:'朋友圈',desc:'看朋友动态',ico:'🌈',kw:'朋友圈 动态 moments',fn:()=>openPage('moments','朋友圈','discover')},
@@ -4655,6 +4786,16 @@ presence[nick] = hbNow; db.users[nick] = { nick, avatar: acc.avatar || '', lastS
     db.moments.push(mo); if (db.moments.length > 500) db.moments.splice(0, db.moments.length - 500);
     save(); json(res, 200, { ok: true, id: mo.id });
   }); }
+  if (url === '/api/music/hot' && req.method === 'GET') { const acc = requireAuth(req, res); if (!acc) return;
+    if (!rateLimit('music|' + acc.username, 60, 60 * 1000))
+      return json(res, 429, { error: '请求太频繁了，稍后再试' });
+    return fetchMusicHot().then(songs => json(res, 200, { ok: songs.length > 0, songs })); }
+  if (url === '/api/music/search' && req.method === 'GET') { const acc = requireAuth(req, res); if (!acc) return;
+    const q = String(u.searchParams.get('q') || '').trim().slice(0, 60);
+    if (!q) return json(res, 400, { error: '输入歌名或歌手再搜' });
+    if (!rateLimit('music|' + acc.username, 60, 60 * 1000))
+      return json(res, 429, { error: '搜得太频繁了，稍后再试' });
+    return fetchMusicSearch(q).then(songs => json(res, 200, { ok: songs.length > 0, songs })); }
   if (url === '/api/websearch' && req.method === 'GET') { const acc = requireAuth(req, res); if (!acc) return;
     const q = String(u.searchParams.get('q') || '').trim().slice(0, 80);
     if (!q) return json(res, 400, { error: '输入关键词再搜' });
