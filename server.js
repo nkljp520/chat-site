@@ -1035,12 +1035,12 @@ if(d.maintenance)document.getElementById('admin').style.zIndex=46;
 async function googleLogin(){try{const r=await fetch('/api/config');const d=await r.json();
 if(d.googleEnabled===false)return alert('谷歌登录已关闭，请用邮箱或手机号登录');
 if(!d.google)return alert('谷歌登录待配置，请先用邮箱或手机号登录');
-location.href='/auth/google'}catch(e){alert('谷歌登录待配置，请先用邮箱或手机号登录')}}
+location.href='/auth/google'+(/FeiliaoApp/.test(navigator.userAgent)?'?app=1':'')}catch(e){alert('谷歌登录待配置，请先用邮箱或手机号登录')}}
 async function oauthLogin(provider){const names={github:'GitHub'};
 try{const r=await fetch('/api/config');const d=await r.json();
 if(d[provider+'Enabled']===false)return alert(names[provider]+'登录已关闭，请用其他方式登录');
 if(!d[provider])return alert(names[provider]+'登录待配置，请先用其他方式登录');
-location.href='/auth/'+provider}catch(e){alert(names[provider]+'登录待配置，请先用其他方式登录')}}
+location.href='/auth/'+provider+(/FeiliaoApp/.test(navigator.userAgent)?'?app=1':'')}catch(e){alert(names[provider]+'登录待配置，请先用其他方式登录')}}
 async function initAuth(){const m=location.hash.match(/token=([a-f0-9]+)/);
 if(m){token=m[1];localStorage.setItem('feiliaoToken',token);history.replaceState(null,'','/')}
 if(!token){openModal('authBox');renderHeaderSub();return}
@@ -1791,7 +1791,7 @@ function httpsJson(method, urlStr, headers, payload) {
     req.end();
   });
 }
-function finishOAuthLogin(res, provider, profile) {
+function finishOAuthLogin(res, provider, profile, app) {
   const cfg = OAUTH_PROVIDERS[provider];
   const fail = msg => oauthPage(res, cfg.label + '登录失败', msg);
   const email = String(profile.email || '').trim().toLowerCase();
@@ -1818,7 +1818,7 @@ function finishOAuthLogin(res, provider, profile) {
   }
   db.users[acc.nick] = { nick: acc.nick, avatar: acc.avatar || '', lastSeen: Date.now() };
   const token = makeToken(acc.username);
-  res.writeHead(302, { Location: '/#token=' + token }); res.end();
+  res.writeHead(302, { Location: app ? 'feiliao://auth?token=' + token : '/#token=' + token }); res.end();
 }
 async function oauthCallback(provider, u, res) {
   const cfg = OAUTH_PROVIDERS[provider];
@@ -1827,8 +1827,10 @@ async function oauthCallback(provider, u, res) {
   if (db.settings[cfg.setting] === false) return fail(cfg.label + '登录已关闭');
   if (!cfg.clientId() || !cfg.clientSecret()) return fail(cfg.label + '登录待配置');
   const code = u.searchParams.get('code'), state = u.searchParams.get('state');
-  const stateTs = state && oauthStates[provider][state];
+  const stRec = state && oauthStates[provider][state];
+  const stateTs = stRec && (stRec.ts || stRec);
   if (!code || !stateTs || Date.now() - stateTs > 10 * 60 * 1000) return fail('验证状态不对，请重试');
+  const appFlag = !!(stRec && stRec.app);
   delete oauthStates[provider][state];
   try {
     if (provider === 'github') {
@@ -1855,12 +1857,12 @@ async function oauthCallback(provider, u, res) {
       }
       return finishOAuthLogin(res, provider, { id: me.data.id, email,
         nick: me.data.name || me.data.login, avatar: me.data.avatar_url || '',
-        usernameHint: me.data.login });
+        usernameHint: me.data.login }, appFlag);
     }
     return fail('不支持的登录方式');
   } catch (e) { return fail('连接' + cfg.label + '失败，请稍后再试'); }
 }
-function oauthStart(provider, res) {
+function oauthStart(provider, res, app) {
   const cfg = OAUTH_PROVIDERS[provider];
   if (db.settings.maintenance === true) return oauthPage(res, '维护中', '站点正在维护，请稍后再来。');
   if (db.settings[cfg.setting] === false)
@@ -1869,7 +1871,7 @@ function oauthStart(provider, res) {
     return oauthPage(res, cfg.label + '登录待配置',
       '管理员配置 ' + cfg.label + ' OAuth 后即可使用，请先用其他方式登录。');
   const state = crypto.randomBytes(16).toString('hex');
-  oauthStates[provider][state] = Date.now();
+  oauthStates[provider][state] = { ts: Date.now(), app: !!app };
   res.writeHead(302, { Location: cfg.authorizeUrl(state) });
   return res.end();
 }
@@ -2036,7 +2038,7 @@ http.createServer((req, res) => {
     const token = makeToken(acc.username);
     json(res, 200, { ok: true, token, user: publicAccount(acc) });
   });
-  if (url === '/auth/github') return oauthStart('github', res);
+  if (url === '/auth/github') return oauthStart('github', res, u.searchParams.get('app') === '1');
   if (url === '/auth/github/callback') return oauthCallback('github', u, res);
   if (url === '/auth/google') {
     if (db.settings.maintenance === true) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -2048,7 +2050,7 @@ http.createServer((req, res) => {
       return res.end('<meta charset="utf-8"><body style="font-family:sans-serif;text-align:center;padding:60px 20px"><h2>谷歌登录待配置</h2><p>管理员配置 Google OAuth 后即可使用，请先用邮箱或手机号登录。</p><a href="/">返回飞聊</a></body>'); }
     const redirect = process.env.GOOGLE_REDIRECT_URI || 'https://lh8.cc.cd/auth/google/callback';
     const state = crypto.randomBytes(16).toString('hex');
-    googleStates[state] = Date.now();
+    googleStates[state] = { ts: Date.now(), app: u.searchParams.get('app') === '1' };
     const q = new URLSearchParams({ client_id: cid, redirect_uri: redirect, response_type: 'code',
       scope: 'openid email profile', state, access_type: 'online', prompt: 'select_account' });
     res.writeHead(302, { Location: 'https://accounts.google.com/o/oauth2/v2/auth?' + q });
@@ -2061,6 +2063,7 @@ http.createServer((req, res) => {
     if (!cid || !secret) return fail('谷歌登录待配置');
     const code = u.searchParams.get('code'), state = u.searchParams.get('state');
     if (!code || !googleStates[state]) return fail('验证状态不对，请重试');
+    const appFlag = !!(googleStates[state] && googleStates[state].app);
     delete googleStates[state];
     const redirect = process.env.GOOGLE_REDIRECT_URI || 'https://lh8.cc.cd/auth/google/callback';
     const postData = new URLSearchParams({ code, client_id: cid, client_secret: secret,
@@ -2092,7 +2095,7 @@ http.createServer((req, res) => {
               if (!acc.avatar && info.picture) acc.avatar = info.picture; }
             db.users[acc.nick] = { nick: acc.nick, avatar: acc.avatar || '', lastSeen: Date.now() };
             const token = makeToken(acc.username);
-            res.writeHead(302, { Location: '/#token=' + token }); res.end();
+            res.writeHead(302, { Location: appFlag ? 'feiliao://auth?token=' + token : '/#token=' + token }); res.end();
           });
         }).on('error', () => fail('读取谷歌资料失败'));
       });
