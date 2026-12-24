@@ -1092,7 +1092,7 @@ qrLoginId=d.id;
 const link='https://lh8.cc.cd/?qrlogin='+qrLoginId;
 document.getElementById('qrLoginImg').src='https://api.qrserver.com/v1/create-qr-code/?size=220x220&data='+encodeURIComponent(link);
 msg.textContent='二维码5分钟内有效，过期自动刷新';
-qrLoginTimer=setInterval(pollQrLogin,2000)}catch(e){msg.textContent='二维码生成失败，点下面刷新重试'}}
+qrLoginTimer=setInterval(pollQrLogin,2000)}catch(e){msg.textContent='二维码生成中…';setTimeout(()=>startQrLogin(true),3000)}}
 async function pollQrLogin(){if(!qrLoginId)return;
 try{const r=await fetch('/api/qr-login/status?id='+encodeURIComponent(qrLoginId));
 const d=await r.json();
