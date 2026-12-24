@@ -8,9 +8,12 @@ const https = require('https');
 const zlib = require('zlib');
 const PORT = process.env.PORT || 3000;
 const DATA = path.join(__dirname, 'data.json');
-let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], videos: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', demoPassword: '', settings: { googleLogin: true, githubLogin: true, passwordLogin: true, phoneLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
+let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], videos: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', demoPassword: '', viewerPassword: 'look888', settings: { googleLogin: true, githubLogin: true, passwordLogin: true, phoneLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA, 'utf8'))); } catch (e) {}
 if (!db.adminPassword || db.adminPassword === 'lp888') db.adminPassword = 'wang123';
+if (typeof db.viewerPassword !== 'string') db.viewerPassword = 'look888'; // 只读管理密码，空串=关闭
+if (typeof db.viewerEnabled !== 'boolean') db.viewerEnabled = true; // 只读账号开关，关掉立即失效
+if (!Array.isArray(db.viewerLoginLog)) db.viewerLoginLog = [];
 function ensureHall() { if (!Array.isArray(db.rooms)) db.rooms = [];
   if (!db.rooms.some(r => r && r.id === 'hall')) db.rooms.unshift({ id: 'hall', name: '大厅', ts: Date.now() }); }
 ensureHall();
@@ -2595,6 +2598,7 @@ btn.disabled=false;btn.textContent='发表';
 if(d.ok){closeVfPublish();loadVideos();alert('发布成功，排在视频号最前面')}}
 // 管理员
 let adminPw=sessionStorage.getItem('adminPw')||'';
+let admRole=sessionStorage.getItem('admRole')||'admin';
 let admMod='overview',admCache={};
 const ADM_MODS=[['overview','📊 概览'],['users','👥 用户'],['messages','💬 消息'],['rooms','👨‍👩‍👧 群聊'],['moments','🌈 朋友圈'],['announce','📢 公告'],['settings','⚙️ 设置'],['data','💾 数据']];
 function openAdmin(){if(adminPw){document.getElementById('admin').style.display='block';renderAdmin();return}
@@ -2607,25 +2611,29 @@ const err=document.getElementById('adminPwErr');
 if(!pw){err.textContent='请输入管理员密码';return}
 err.textContent='验证中…';
 try{const r=await fetch('/api/admin/overview',{method:'POST',headers:{'Content-Type':'application/json'},
-body:JSON.stringify({password:pw})});
+body:JSON.stringify({password:pw,login:true})});
 if(!r.ok){err.textContent='管理员密码不对';return}
-adminPw=pw;sessionStorage.setItem('adminPw',pw);
+const ld=await r.json().catch(()=>({}));admRole=ld.role||'admin';sessionStorage.setItem('admRole',admRole);
+adminPw=pw;sessionStorage.setItem('adminPw',pw);admMod='overview';
 closeModal('adminPwBox');
 document.getElementById('admin').style.display='block';renderAdmin()
 }catch(e){err.textContent='网络错误，请重试'}}
 function closeAdmin(){document.getElementById('admin').style.display='none';loadAuthConfig();load()}
-function adminLogout(){adminPw='';sessionStorage.removeItem('adminPw');closeAdmin()}
+function adminLogout(){adminPw='';admRole='admin';sessionStorage.removeItem('adminPw');sessionStorage.removeItem('admRole');closeAdmin()}
 async function adminApi(action,extra){const r=await fetch('/api/admin/'+action,{method:'POST',headers:{'Content-Type':'application/json'},
 body:JSON.stringify(Object.assign({password:adminPw},extra||{}))});
-const d=await r.json().catch(()=>({}));
+const d=await r.json().catch(()=>({}));if(d.role){admRole=d.role;sessionStorage.setItem('admRole',admRole)}
 if(!r.ok){alert(d.error||'失败');if(r.status===401){adminPw='';sessionStorage.removeItem('adminPw');
 document.getElementById('adminBody').innerHTML='<div class="adm-box">管理员密码不对。<br><br><button class="adm-btn" onclick="openAdmin()">重新输入</button></div>'}}
 return d}
 function admTime(ts){return ts?new Date(ts).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—'}
-function admNav(){document.getElementById('admNav').innerHTML=ADM_MODS.map(m=>
+function admDur(sec){sec=Math.round(sec||0);if(sec<60)return sec+'秒';const m=Math.floor(sec/60);if(m<60)return m+'分钟';
+const h=Math.floor(m/60);if(h<24)return h+'小时'+(m%60?m%60+'分':'');return Math.floor(h/24)+'天'+(h%24?h%24+'小时':'')}
+function admNav(){const mods=admRole==='viewer'?ADM_MODS.filter(m=>m[0]==='overview'||m[0]==='users'):ADM_MODS;
+document.getElementById('admNav').innerHTML=mods.map(m=>
 '<button class="'+(admMod===m[0]?'on':'')+'" onclick="admGo(\\''+m[0]+'\\')">'+m[1]+'</button>').join('')}
 function admGo(m){admMod=m;renderAdmin()}
-async function renderAdmin(){admNav();
+async function renderAdmin(){if(admRole==='viewer'&&admMod!=='overview'&&admMod!=='users')admMod='overview';admNav();
 const box=document.getElementById('adminBody');box.innerHTML='<div class="adm-box">加载中…</div>';
 if(admMod==='overview')return admOverview(box);
 if(admMod==='users')return admUsers(box);
@@ -2641,15 +2649,23 @@ return '<div class="adm-box"><h3>'+title+'</h3><div class="adm-chart">'+days.map
 async function admOverview(box){const d=await adminApi('overview');if(!d.ok)return;
 const c=d.counts;
 box.innerHTML='<div class="adm-cards">'+
-[['注册用户',c.users],['今日注册',c.todayRegister],['消息总数',c.messages],['今日消息',c.todayMessages],
-['群聊',c.rooms],['朋友圈',c.moments],['在线人数',c.online],['封禁账号',c.banned]].map(x=>
+(admRole==='viewer'
+?[['注册用户',c.users],['今日注册',c.todayRegister],['消息总数',c.messages],['今日消息',c.todayMessages],
+['在线人数',c.online],['总在线时长',admDur(c.totalOnlineSec)],['平均每人',admDur(c.avgOnlineSec)]]
+:[['注册用户',c.users],['今日注册',c.todayRegister],['消息总数',c.messages],['今日消息',c.todayMessages],
+['群聊',c.rooms],['朋友圈',c.moments],['在线人数',c.online],['封禁账号',c.banned],
+['总在线时长',admDur(c.totalOnlineSec)],['平均每人',admDur(c.avgOnlineSec)]]).map(x=>
 '<div class="adm-card"><div class="n">'+x[1]+'</div><div class="t">'+x[0]+'</div></div>').join('')+'</div>'+
 admChart('近7天注册',d.days,'registers','')+admChart('近7天消息',d.days,'messages','blue')+
 '<div class="adm-box"><h3>最近注册用户</h3>'+(d.recentUsers.map(u=>
-'<div class="adm-row"><div class="grow"><b>'+esc(u.nick)+'</b> <span class="adm-sub">'+esc(u.contact)+'</span></div><span class="adm-sub">'+admTime(u.created)+'</span></div>').join('')||'暂无')+'</div>'+
-'<div class="adm-box"><h3>最近消息</h3>'+(d.recentMessages.map(m=>
-'<div class="adm-row"><div class="grow"><b>'+esc(m.nick)+'</b> <span class="adm-tag grey">'+esc(m.roomName)+'</span><br>'+esc(m.text)+'</div><span class="adm-sub">'+admTime(m.ts)+'</span></div>').join('')||'暂无')+'</div>'}
+'<div class="adm-row"><div class="grow"><b>'+esc(u.nick)+'</b> <span class="adm-sub">'+(admRole==='viewer'?'累计在线 '+admDur(u.totalOnlineSec):esc(u.contact))+'</span></div><span class="adm-sub">'+admTime(u.created)+'</span></div>').join('')||'暂无')+'</div>'+
+(admRole==='viewer'?'<div class="adm-box"><p class="adm-sub">👀 只读模式：只能看注册人数和在线时长，不能操作任何数据。</p></div>'
+:'<div class="adm-box"><h3>最近消息</h3>'+(d.recentMessages.map(m=>
+'<div class="adm-row"><div class="grow"><b>'+esc(m.nick)+'</b> <span class="adm-tag grey">'+esc(m.roomName)+'</span><br>'+esc(m.text)+'</div><span class="adm-sub">'+admTime(m.ts)+'</span></div>').join('')||'暂无')+'</div>')}
 async function admUsers(box){const d=await adminApi('users');if(!d.ok)return;admCache.users=d.users;
+if(admRole==='viewer'){box.innerHTML='<div class="adm-box"><h3>用户列表（'+d.users.length+'）· 只读</h3>'+
+'<input class="adm-search" id="admUserQ" placeholder="🔍 搜昵称" oninput="admViewerList()">'+
+'<div id="admUserList"></div></div>';admViewerList();return}
 box.innerHTML='<div class="adm-box"><h3>用户管理（'+d.users.length+'）</h3>'+
 '<input class="adm-search" id="admUserQ" placeholder="🔍 搜昵称 / 邮箱 / 手机号" oninput="admUserList()">'+
 '<div id="admUserList"></div></div>'+
@@ -2658,11 +2674,17 @@ box.innerHTML='<div class="adm-box"><h3>用户管理（'+d.users.length+'）</h3
 '<button class="adm-btn danger" onclick="admBanNick()">封禁昵称</button>'+
 '<p class="adm-sub">已封禁：'+(d.bannedNicks.map(b=>esc(b)+' <a href="#" onclick="admUnbanNick(\\''+esc(b)+'\\');return false">解封</a>').join('、')||'无')+'</p></div>';
 admUserList()}
+function admViewerList(){const q=(document.getElementById('admUserQ').value||'').toLowerCase();
+const list=admCache.users.filter(u=>!q||u.nick.toLowerCase().includes(q));
+document.getElementById('admUserList').innerHTML=list.map(u=>
+'<div class="adm-row"><div class="grow"><b>'+esc(u.nick)+'</b> '+(u.online?'<span class="adm-tag">在线</span>':'<span class="adm-tag grey">离线</span>')+
+'<br><span class="adm-sub">注册 '+admTime(u.created)+' · 最后在线 '+admTime(u.lastSeen)+' · 累计在线 '+admDur(u.totalOnlineSec)+'</span></div></div>').join('')
+||'<p class="adm-sub">没有匹配的用户</p>'}
 function admUserList(){const q=(document.getElementById('admUserQ').value||'').toLowerCase();
 const list=admCache.users.filter(u=>!q||(u.nick+' '+u.contact+' '+u.username).toLowerCase().includes(q));
 document.getElementById('admUserList').innerHTML=list.map(u=>
 '<div class="adm-row"><div class="grow"><b>'+esc(u.nick)+'</b> '+(u.banned?'<span class="adm-tag red">已封禁</span>':'<span class="adm-tag">正常</span>')+
-' <span class="adm-tag grey">'+esc(u.method)+'</span><br><span class="adm-sub">'+esc(u.contact)+' · 注册 '+admTime(u.created)+' · 消息 '+u.msgCount+' 条 · 动态 '+u.momentCount+' 条</span>'
+' <span class="adm-tag grey">'+esc(u.method)+'</span><br><span class="adm-sub">'+esc(u.contact)+' · 注册 '+admTime(u.created)+' · 消息 '+u.msgCount+' 条 · 动态 '+u.momentCount+' 条 · 累计在线 '+admDur(u.totalOnlineSec)+'</span>'
 +'<br><span class="adm-sub">IP '+(u.lastIp?esc(u.lastIp):'—')+(u.lastSeenAt?' · 最近登录 '+admTime(u.lastSeenAt):'')+'</span>'
 +(u.lastLocation?'<br><span class="adm-sub">📍 GPS精准定位 '+Number(u.lastLocation.lat).toFixed(6)+', '+Number(u.lastLocation.lng).toFixed(6)+'（精度约'+(u.lastLocation.accuracy||'?')+'米，'+admTime(u.lastLocation.ts)+'） <a target="_blank" href="https://uri.amap.com/marker?position='+u.lastLocation.lng+','+u.lastLocation.lat+'&name='+encodeURIComponent(u.nick)+'">在地图查看</a></span>'
 :(u.ipLocation?'<br><span class="adm-sub">📍 IP定位（城市级）'+esc(u.ipLocation)+'</span>':''))+'</div>'+
@@ -2744,13 +2766,29 @@ admSwitch('maintenance',st.maintenance,'维护模式','打开后普通用户看�
 '<button class="adm-btn" onclick="admSetSiteName()">保存名称</button></div>'+
 '<div class="adm-box"><h3>修改管理员密码</h3>'+
 '<input class="adm-search" id="pwInp" type="password" placeholder="新密码">'+
-'<button class="adm-btn" onclick="admSetPw()">修改密码</button></div>'}
+'<button class="adm-btn" onclick="admSetPw()">修改密码</button></div>'+
+'<div class="adm-box"><h3>👀 只读账号（只能看注册数和在线时长）</h3>'+
+'<p class="adm-sub">状态：'+(d.viewerEnabled?'<b style="color:#07c160">已启用</b>':'<b style="color:#fa5151">已关闭</b>')+
+(d.viewerHasPassword?'':'（还没设密码）')+'。把只读密码发给别人，对方登录后台只能看概览和用户列表，改不了任何东西。</p>'+
+'<input class="adm-search" id="viewerPwInp" type="text" placeholder="新的只读密码，如 look888">'+
+'<button class="adm-btn" onclick="admSetViewerPw()">保存只读密码</button> '+
+(d.viewerEnabled?'<button class="adm-btn danger" onclick="admSetViewerEnabled(false)">一键关闭（立即失效）</button>'
+:'<button class="adm-btn" onclick="admSetViewerEnabled(true)">启用只读账号</button>')+
+'<h3 style="margin-top:16px">只读账号最近登录</h3>'+
+((d.viewerLoginLog||[]).map(l=>'<div class="adm-row"><div class="grow"><span class="adm-sub">'+admTime(l.ts)+' · IP '+esc(l.ip||'—')+' · '+esc(l.ua||'')+'</span></div></div>').join('')
+||'<p class="adm-sub">暂无登录记录</p>')+'</div>'}
 async function admToggle(key,on){if(key==='maintenance'&&on&&!await wxConfirm('打开维护模式后普通用户将不能聊天，确定？'))return;
 const d=await adminApi('setSettings',{key,value:on});if(d.ok){renderAdmin();loadAuthConfig()}}
 async function admSetSiteName(){const n=document.getElementById('siteNameInp').value.trim();if(!n)return;
 const d=await adminApi('setSettings',{key:'siteName',value:n});if(d.ok){alert('已保存');loadAuthConfig();renderAdmin()}}
 async function admSetPw(){const p=document.getElementById('pwInp').value.trim();if(!p)return;
 const d=await adminApi('setPassword',{newPassword:p});if(d.ok){adminPw=p;sessionStorage.setItem('adminPw',p);alert('密码已修改')}}
+async function admSetViewerPw(){const p=document.getElementById('viewerPwInp').value.trim();
+if(!p)return alert('先输入只读密码');const d=await adminApi('setViewerPassword',{newPassword:p});
+if(d.ok){alert('只读密码已保存：'+p);renderAdmin()}}
+async function admSetViewerEnabled(on){if(!on&&!await wxConfirm('关闭后只读密码立即失效，对方再也进不去。确定？'))return;
+const d=await adminApi('setViewerEnabled',{enabled:on});
+if(d.ok){alert(on?'只读账号已启用':'只读账号已关闭，立即失效');renderAdmin()}}
 function admData(box){box.innerHTML='<div class="adm-box"><h3>数据导出</h3>'+
 '<p class="adm-sub">导出全部数据（用户、消息、群、朋友圈、设置）为 JSON 文件。文件含账号密码哈希和管理员密码，请妥善保管，不要发给别人。</p>'+
 '<button class="adm-btn" onclick="admExport()">⬇️ 导出全部数据 JSON</button></div>'+
@@ -3556,9 +3594,14 @@ function adminUserRow(a) {
     msgCount: db.messages.filter(m => m.nick === a.nick).length,
     momentCount: db.moments.filter(m => m.nick === a.nick).length,
     lastSeen: (db.users[a.nick] || {}).lastSeen || 0,
+    totalOnlineSec: Math.round(a.totalOnlineSec || 0),
     lastIp: a.lastIp || '', lastSeenAt: a.lastSeenAt || 0,
     lastLocation: a.lastLocation || null }; }
-function adminOverview() {
+function viewerUserRow(a) { return { nick: a.nick, created: a.created,
+    lastSeen: Math.max((db.users[a.nick] || {}).lastSeen || 0, a.lastSeenAt || 0),
+    totalOnlineSec: Math.round(a.totalOnlineSec || 0),
+    online: !!(presence[a.nick] && Date.now() - presence[a.nick] < 15000) }; }
+function adminOverview(role) {
   const now = Date.now(), dayMs = 86400000;
   const startOf = ts => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
   const days = [];
@@ -3576,10 +3619,15 @@ function adminOverview() {
       rooms: db.rooms.filter(r => r.type !== 'dm').length,
       moments: db.moments.length,
       online: Object.keys(presence).filter(n => now - presence[n] < 10000).length,
-      banned: Object.values(db.accounts).filter(a => a.banned).length },
+      banned: Object.values(db.accounts).filter(a => a.banned).length,
+      totalOnlineSec: Math.round(Object.values(db.accounts).reduce((t, a) => t + (a.totalOnlineSec || 0), 0)),
+      avgOnlineSec: Object.keys(db.accounts).length ? Math.round(Object.values(db.accounts).reduce((t, a) => t + (a.totalOnlineSec || 0), 0) / Object.keys(db.accounts).length) : 0 },
     days,
-    recentUsers: Object.values(db.accounts).sort((a, b) => b.created - a.created).slice(0, 5).map(adminUserRow),
-    recentMessages: db.messages.slice(-10).reverse().map(m => ({ ...adminMsg(m), roomName: roomNameOf(m.room) })) }; }
+    role: role || 'admin',
+    recentUsers: Object.values(db.accounts).sort((a, b) => b.created - a.created).slice(0, 5)
+      .map(role === 'viewer' ? viewerUserRow : adminUserRow),
+    recentMessages: role === 'viewer' ? []
+      : db.messages.slice(-10).reverse().map(m => ({ ...adminMsg(m), roomName: roomNameOf(m.room) })) }; }
 function deleteMsgs(list) { list.forEach(m => { if (m.mediaId) delete db.media[m.mediaId]; });
   const ids = new Set(list.map(m => m.id));
   db.messages = db.messages.filter(m => !ids.has(m.id)); }
@@ -4108,7 +4156,11 @@ http.createServer((req, res) => {
     if (room.startsWith('ft_') && room !== ftRoom.id)
       return json(res, 403, { error: '无权访问这个会话' });
     const nick = acc.nick;
-presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', lastSeen: Date.now() };
+    const hbNow = Date.now(), hbPrev = presence[nick] || 0;
+    if (hbPrev && hbNow > hbPrev) { // 在线时长：按心跳间隔累加，单次封顶15秒防挂机虚增
+      acc.totalOnlineSec = (acc.totalOnlineSec || 0) + Math.min(hbNow - hbPrev, 15000) / 1000;
+      if (hbNow - (global.__onlineSaveAt || 0) > 30000) { global.__onlineSaveAt = hbNow; save(); } }
+presence[nick] = hbNow; db.users[nick] = { nick, avatar: acc.avatar || '', lastSeen: hbNow };
     const now = Date.now();
     const hiddenOnline = new Set(Object.values(db.accounts)
       .filter(a => a.privacy && a.privacy.showOnline === false && a.nick !== nick).map(a => a.nick));
@@ -4427,19 +4479,29 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     const given = Buffer.from(String(d.password || ''));
     const real = Buffer.from(String(db.adminPassword || ''));
     const demoPw = Buffer.from(String(db.demoPassword || ''));
+    const viewerPw = Buffer.from(String(db.viewerPassword || ''));
     const isAdmin = given.length === real.length && crypto.timingSafeEqual(given, real);
     const isDemo = !isAdmin && demoPw.length > 0 && given.length === demoPw.length && crypto.timingSafeEqual(given, demoPw);
-    if (!isAdmin && !isDemo) {
+    const isViewer = !isAdmin && !isDemo && db.viewerEnabled !== false && viewerPw.length > 0 && given.length === viewerPw.length && crypto.timingSafeEqual(given, viewerPw);
+    if (!isAdmin && !isDemo && !isViewer) {
       rateLimit(admKey, 1000, 15 * 60 * 1000);
       return json(res, 401, { error: '管理员密码不对' }); }
     const action = url.startsWith('/api/admin/') ? url.slice('/api/admin/'.length) : d.action;
     const DEMO_BLOCKED = ['export','import','clear','clearRoom','delete','deleteAccount',
-      'deleteRoom','deleteMoment','deleteComment','setPassword','setDemoPassword'];
+      'deleteRoom','deleteMoment','deleteComment','setPassword','setDemoPassword','setViewerPassword','setViewerEnabled'];
+    if (isViewer && action !== 'overview' && action !== 'users')
+      return json(res, 403, { error: '只读模式：只能查看注册和在线时长，不能操作' });
     if (isDemo && DEMO_BLOCKED.includes(action))
       return json(res, 403, { error: '演示模式：这个功能已关闭' });
     if (isDemo && action === 'setSettings' && d.key === 'maintenance')
       return json(res, 403, { error: '演示模式：这个功能已关闭' });
-    if (action === 'overview') return json(res, 200, adminOverview());
+    if (action === 'overview') {
+      if (isViewer && d.login) { db.viewerLoginLog.unshift({ ts: Date.now(), ip: ipOf(req), ua: uaShort(req) });
+        db.viewerLoginLog = db.viewerLoginLog.slice(0, 20); save(); }
+      return json(res, 200, adminOverview(isViewer ? 'viewer' : isDemo ? 'demo' : 'admin')); }
+    if (action === 'users' && isViewer) {
+      const rows = Object.values(db.accounts).sort((a, b) => b.created - a.created).map(viewerUserRow);
+      return json(res, 200, { ok: true, role: 'viewer', users: rows, logins: [], bannedNicks: [] }); }
     if (action === 'users' || action === 'logins') {
       const rows = Object.values(db.accounts).sort((a, b) => b.created - a.created).map(adminUserRow);
       const ips = [...new Set(rows.map(r => r.lastIp).filter(Boolean))].slice(0, 30);
@@ -4468,7 +4530,10 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
         text: mo.text || '', mediaId: mo.mediaId || '', likes: mo.likes || [],
         comments: mo.comments || [], ts: mo.ts })) });
     if (action === 'settings') return json(res, 200, { ok: true,
-      settings: adminSettings(), announcement: db.announcement });
+      settings: adminSettings(), announcement: db.announcement,
+      viewerEnabled: db.viewerEnabled !== false && !!(db.viewerPassword),
+      viewerHasPassword: !!(db.viewerPassword),
+      viewerLoginLog: (db.viewerLoginLog || []).slice(0, 20) });
     if (action === 'state') return json(res, 200, { ok: true, ...adminOverview(),
       messages: db.messages.map(adminMsg), rooms: db.rooms.filter(r => r.type !== 'dm'),
       accounts: Object.values(db.accounts).map(adminUserRow),
@@ -4484,6 +4549,9 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
         accounts: {}, sessions: {}, announcement: '', banned: [], settings: {} }, data);
       if (!db.adminPassword) db.adminPassword = keepPw;
       if (!db.demoPassword) db.demoPassword = '';
+      if (typeof db.viewerPassword !== 'string') db.viewerPassword = 'look888';
+      if (typeof db.viewerEnabled !== 'boolean') db.viewerEnabled = true;
+      if (!Array.isArray(db.viewerLoginLog)) db.viewerLoginLog = [];
       if (db.adminPassword === 'lp888') db.adminPassword = 'wang123';
       db.sessions = {};
       ensureHall();
@@ -4502,6 +4570,8 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     else if (action === 'unban') db.banned = db.banned.filter(b => b !== d.nick);
     else if (action === 'setPassword' && d.newPassword) db.adminPassword = String(d.newPassword);
     else if (action === 'setDemoPassword' && d.newPassword) db.demoPassword = String(d.newPassword);
+    else if (action === 'setViewerPassword') db.viewerPassword = String(d.newPassword || '').trim().slice(0, 64);
+    else if (action === 'setViewerEnabled') db.viewerEnabled = d.enabled === true;
     else if (action === 'setGoogleLogin') db.settings.googleLogin = d.enabled !== false;
     else if (action === 'setGithubLogin') db.settings.githubLogin = d.enabled !== false;
     else if (action === 'setSettings') {
