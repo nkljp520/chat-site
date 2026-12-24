@@ -8,12 +8,13 @@ const https = require('https');
 const zlib = require('zlib');
 const PORT = process.env.PORT || 3000;
 const DATA = path.join(__dirname, 'data.json');
-let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', demoPassword: '', settings: { googleLogin: true, githubLogin: true, passwordLogin: true, phoneLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
+let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], videos: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', demoPassword: '', settings: { googleLogin: true, githubLogin: true, passwordLogin: true, phoneLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA, 'utf8'))); } catch (e) {}
 if (!db.adminPassword || db.adminPassword === 'lp888') db.adminPassword = 'wang123';
 if (!db.rooms || !db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
 if (!db.media) db.media = {};
 if (!db.moments) db.moments = [];
+if (!db.videos) db.videos = [];
 if (!db.users) db.users = {};
 if (!db.accounts) db.accounts = {};
 if (!db.sessions) db.sessions = {};
@@ -23,7 +24,40 @@ if (typeof db.settings.maintenance !== 'boolean') db.settings.maintenance = fals
 if (!db.settings.siteName) db.settings.siteName = '飞聊';
 db.messages.forEach(m => { if (!m.room) m.room = 'hall'; if (!m.type) m.type = 'text'; });
 if (!db.messages.length) db.messages.push({ id: 1, nick: '豆包', text: '欢迎来到飞聊，在这里随便聊。', type: 'text', room: 'hall', ts: Date.now() });
+
+// 视频号预置内容：B站热门 + Pexels免费素材 + 开源样本，用户发布的排最前
+const SAMPLE_VIDEOS = [
+  // [id, 作者, 文案, type, url或bvid]
+  ['bili-qianbenying', '哔哩哔哩', '古筝《千本樱》🎵 B站镇站之宝，第一个千万播放', 'bilibili', 'BV1Sx411T7QQ'],
+  ['pexels-water1', '飞聊精选', '水波荡漾 💧 看着就解压（Pexels免费素材）', 'video', 'https://videos.pexels.com/video-files/30474810/13058647_360_640_60fps.mp4'],
+  ['bili-xinbaodao', '哔哩哔哩', '猛男版新宝岛 🕺 B站梗文化名场面', 'bilibili', 'BV1j4411W7F7'],
+  ['pexels-snow', '飞聊精选', '白雪皚皚 ❄️ 冬日氛围感拉满（Pexels免费素材）', 'video', 'https://videos.pexels.com/video-files/6180488/6180488-sd_640_360_25fps.mp4'],
+  ['bili-zhaobenshan', '哔哩哔哩', '赵本山念诗之王 😂 鬼畜文化代表作', 'bilibili', 'BV1bW411n7fY'],
+  ['pexels-dance', '飞聊精选', '中国舞 💃 衣袂飘飘（Pexels免费素材）', 'video', 'https://videos.pexels.com/video-files/38178031/16208101_360_640_30fps.mp4'],
+  ['bili-yuanshen', '哔哩哔哩', '《原神》序曲PV「致终幕的欢宴」🎭', 'bilibili', 'BV1ss4y1k7CD'],
+  ['pexels-water2', '飞聊精选', '涟漪 🌊 慢下来感受水面（Pexels免费素材）', 'video', 'https://videos.pexels.com/video-files/31160554/13313541_360_640_60fps.mp4'],
+  ['bili-guichu', '哔哩哔哩', 'B站最强鬼畜阵容 🔥 08年至23年经典鬼畜大作', 'bilibili', 'BV1PV4y1177z'],
+  ['sample-sintel', '飞聊精选', '辛特尔 🐉 少女寻找小龙，开源动画电影预告', 'video', 'https://media.w3.org/2010/05/sintel/trailer.mp4'],
+  ['sample-bunny', '飞聊精选', '大雄兔 🐰 森林大兔子反击记，经典开源动画', 'video', 'https://media.w3.org/2010/05/bunny/movie.mp4'],
+  ['sample-oceans', '飞聊精选', '海洋 🌊 海底世界纪录片片段', 'video', 'https://vjs.zencdn.net/v/oceans.mp4'],
+  ['sample-flower', '飞聊精选', '花开 🌸 CC0免费素材短片', 'video', 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4'],
+  ['sample-jellyfish', '飞聊精选', '水母 🪼 深海精灵漂游', 'video', 'https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4'],
+];
+function seedSampleVideos() {
+  const keep = new Set(SAMPLE_VIDEOS.map(x => 'sample-' + x[0]));
+  db.videos = db.videos.filter(v => !v.sample || keep.has(v.id));
+  SAMPLE_VIDEOS.forEach(([key, nick, text, type, src], i) => {
+    const id = 'sample-' + key;
+    const fields = { nick, text, type, sample: true,
+      url: type === 'bilibili' ? '' : src, bvid: type === 'bilibili' ? src : '',
+      ts: 1700000000000 + (SAMPLE_VIDEOS.length - i) * 1000 };
+    const exist = db.videos.find(v => v.id === id);
+    if (exist) Object.assign(exist, fields);
+    else db.videos.push({ id, avatar: '', mediaId: '', likes: [], comments: [], ...fields });
+  });
+}
 function save() { try { fs.writeFileSync(DATA, JSON.stringify(db)); } catch (e) {} }
+seedSampleVideos();
 save();
 // 通话信令与在线状态（内存，不持久化）
 const signals = {}; // nick -> [event]
@@ -806,6 +840,53 @@ body.bigfont .bub{font-size:18px}body.bigfont .convname{font-size:18px}body.bigf
 #scanMsg{font-size:14px;line-height:1.6}
 .set-logout{margin:18px 0;background:var(--surface);color:#fa5151;text-align:center;padding:16px;font-size:16px;cursor:pointer}
 .set-logout:active{background:var(--surface2)}
+
+/* 视频号 */
+#videoFeed{position:fixed;inset:0;background:#000;z-index:85;display:none;flex-direction:column}
+.vf-top{position:absolute;top:0;left:0;right:0;z-index:5;display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;color:#fff;background:linear-gradient(rgba(0,0,0,.55),transparent)}
+.vf-top b{font-size:17px;flex:1;text-align:center;margin-right:64px}
+.vf-top button{background:rgba(255,255,255,.18);color:#fff;box-shadow:none;padding:7px 14px;border-radius:16px}
+.vf-top .vf-pub{background:#07c160}
+#vfList{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none}
+#vfList::-webkit-scrollbar{display:none}
+.vf-item{position:relative;height:100%;scroll-snap-align:start;scroll-snap-stop:always;display:flex;align-items:center;justify-content:center;background:#000}
+.vf-item video{width:100%;height:100%;object-fit:contain;background:#000}
+.vf-item iframe{width:100%;height:100%;border:0;background:#000}
+#vfPublish .vf-bili{background:var(--surface);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px}
+#vfPublish .vf-bili input{width:100%;border:1px solid var(--border);border-radius:8px;padding:12px;background:var(--surface2);color:var(--text);font-size:15px;outline:none}
+#vfPublish .vf-bili button{background:#fb7299;color:#fff;border-radius:8px;padding:12px;font-size:15px}
+.vf-info{position:absolute;left:0;right:76px;bottom:0;padding:16px 16px calc(22px + env(safe-area-inset-bottom));color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.65));z-index:3}
+.vf-author{display:flex;align-items:center;gap:9px;font-weight:700;font-size:16px;margin-bottom:8px}
+.vf-author .av{width:38px;height:38px;border-radius:50%;font-size:17px;border:1.5px solid #fff}
+.vf-text{font-size:15px;line-height:1.55;word-break:break-word}
+.vf-actions{position:absolute;right:10px;bottom:calc(84px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:20px;z-index:4}
+.vf-act{background:none;box-shadow:none;color:#fff;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;padding:0}
+.vf-act .vf-ico{width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.16);display:flex;align-items:center;justify-content:center;font-size:23px}
+.vf-act.liked .vf-ico{color:#fa5151}
+.vf-empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#ccc;gap:18px;font-size:16px;padding:30px;text-align:center}
+.vf-empty button{background:#07c160;color:#fff;padding:12px 30px;border-radius:8px;font-size:16px}
+#vfComments{position:absolute;left:0;right:0;bottom:0;z-index:8;background:var(--surface);color:var(--text);border-radius:16px 16px 0 0;max-height:62%;display:none;flex-direction:column}
+#vfComments .vf-c-head{display:flex;align-items:center;padding:14px 16px 8px;font-weight:700}
+#vfComments .vf-c-head span{flex:1;text-align:center}
+#vfComments .vf-c-head button{background:none;box-shadow:none;color:var(--muted);font-size:18px;padding:2px 8px}
+#vfCList{overflow-y:auto;padding:4px 16px;flex:1;min-height:80px}
+.vf-comment{display:flex;gap:10px;padding:9px 0}
+.vf-comment .av{width:34px;height:34px;border-radius:50%;font-size:15px;flex:none}
+.vf-comment b{font-size:13.5px;color:var(--muted);display:block;margin-bottom:2px}
+.vf-comment p{margin:0;font-size:15px;line-height:1.5;word-break:break-word}
+.vf-c-input{display:flex;gap:10px;padding:10px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--border)}
+.vf-c-input input{flex:1;border:1px solid var(--border);border-radius:18px;padding:10px 14px;background:var(--surface2);color:var(--text);font-size:15px;outline:none;min-width:0}
+.vf-c-input button{background:#07c160;color:#fff;border-radius:18px;padding:10px 18px}
+#vfPublish{position:absolute;inset:0;z-index:9;background:var(--bg);color:var(--text);display:none;flex-direction:column}
+#vfPublish .vf-p-head{display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;background:var(--surface);border-bottom:1px solid var(--border)}
+#vfPublish .vf-p-head b{flex:1;text-align:center;font-size:17px}
+#vfPublish .vf-p-head button{background:none;box-shadow:none;color:var(--text);font-size:16px;padding:6px}
+#vfPublish .vf-p-head .vf-send{background:#07c160;color:#fff;border-radius:6px;padding:8px 18px}
+#vfPublish .vf-p-body{padding:18px 16px;display:flex;flex-direction:column;gap:16px}
+#vfPublish textarea{width:100%;min-height:90px;border:0;background:var(--surface);border-radius:10px;padding:14px;font-size:16px;color:var(--text);outline:none;resize:none;font-family:inherit}
+#vfPublish .vf-pick{background:var(--surface);border-radius:10px;padding:26px;text-align:center;color:var(--muted);cursor:pointer;font-size:15px;line-height:1.8}
+#vfPublish video{width:100%;max-height:42dvh;border-radius:10px;background:#000}
+@media (min-width:900px){html.desktop .vf-item video{max-width:520px}html.desktop #vfComments{left:auto;width:460px}}
 /* 注册页微信式细化 */
 #authBox .card{padding-top:44px}
 #authNickRow{order:3}#authRegionRow{order:4}
@@ -918,7 +999,7 @@ html.desktop #authBox .card{border-color:#333}
 <div class="wx-row" onclick="openPage('moments','朋友圈','discover')"><span class="wx-ico" style="background:#fa9d3b"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></span><span class="wx-label">朋友圈</span><span class="wx-arrow">›</span></div>
 </div>
 <div class="wx-group">
-<div class="wx-row" onclick="placeholderPage('视频号','🎬','视频号即将上线<br>敬请期待')"><span class="wx-ico" style="background:#fa5151"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></span><span class="wx-label">视频号</span><span class="wx-arrow">›</span></div>
+<div class="wx-row" onclick="openVideoFeed()"><span class="wx-ico" style="background:#fa5151"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></span><span class="wx-label">视频号</span><span class="wx-arrow">›</span></div>
 <div class="wx-row" onclick="openScan()"><span class="wx-ico" style="background:#10aeff"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M4 12h16"/></svg></span><span class="wx-label">扫一扫</span><span class="wx-arrow">›</span></div>
 <div class="wx-row" onclick="placeholderPage('摇一摇','📱','摇一摇即将上线<br>敬请期待')"><span class="wx-ico" style="background:#07c160"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M3 8l2 2M3 16l2-2M21 8l-2 2M21 16l-2-2"/></svg></span><span class="wx-label">摇一摇</span><span class="wx-arrow">›</span></div>
 </div>
@@ -979,6 +1060,19 @@ html.desktop #authBox .card{border-color:#333}
 <div class="row2"><button onclick="document.getElementById('scanFile').click()">相册</button>
 <button onclick="scanManual()">手动输入</button></div>
 <input type="file" id="scanFile" accept="image/*" hidden onchange="scanFromFile(this)"></div></div>
+<div id="videoFeed">
+<div class="vf-top"><button onclick="closeVideoFeed()">‹ 返回</button><b>视频号</b><button class="vf-pub" onclick="openVfPublish()">＋ 发布</button></div>
+<div id="vfList"></div>
+<div id="vfComments"><div class="vf-c-head"><span id="vfCTitle">评论</span><button onclick="closeVfComments()">✕</button></div>
+<div id="vfCList"></div>
+<div class="vf-c-input"><input id="vfCInput" placeholder="说点什么…" maxlength="200" onkeydown="if(event.key==='Enter')sendVfComment()"><button onclick="sendVfComment()">发送</button></div></div>
+<div id="vfPublish"><div class="vf-p-head"><button onclick="closeVfPublish()">取消</button><b>发表视频</b><button class="vf-send" id="vfSendBtn" onclick="submitVfPublish()">发表</button></div>
+<div class="vf-p-body"><textarea id="vfText" placeholder="添加描述… #话题" maxlength="200"></textarea>
+<div class="vf-pick" id="vfPick" onclick="document.getElementById('vfFile').click()">🎬<br>选择视频<br><span style="font-size:13px">不超过 8MB</span></div>
+<video id="vfPreview" controls playsinline style="display:none"></video>
+<input type="file" id="vfFile" accept="video/*" hidden onchange="vfFileChosen(this)"><div class="vf-bili"><b>或发B站视频</b><input id="vfBvid" placeholder="粘贴B站视频链接或BV号，如 BV1Sx411T7QQ"><button onclick="submitVfBili()">发表B站视频</button></div></div></div>
+</div>
+
 
 <div class="modal" id="authBox" style="display:flex;z-index:40"><div class="card nickcard">
 <div class="biglogo"><img src="/icon-192.png" alt="飞聊"></div><h2 id="authTitle">登录飞聊</h2><p class="hint" id="authHint">登录后开始聊天</p>
@@ -1297,10 +1391,10 @@ if(!d[provider])return alert(names[provider]+'登录待配置，请先用其他�
 location.href='/auth/'+provider+(/FeiliaoApp/.test(navigator.userAgent)?'?app=1':'')}catch(e){alert(names[provider]+'登录待配置，请先用其他方式登录')}}
 async function initAuth(){const m=location.hash.match(/token=([a-f0-9]+)/);
 if(m){token=m[1];localStorage.setItem('feiliaoToken',token);history.replaceState(null,'','/')}
-if(!token){openModal('authBox');renderHeaderSub();return}
+if(!token){openModal('authBox');renderHeaderSub();startQrLogin(true);return}
 try{const r=await fetch('/api/me',{headers:{Authorization:'Bearer '+token}});
 if(!r.ok)throw 0;const d=await r.json();setUser(d.user)}
-catch(e){token='';localStorage.removeItem('feiliaoToken');openModal('authBox');renderHeaderSub()}}
+catch(e){token='';localStorage.removeItem('feiliaoToken');openModal('authBox');renderHeaderSub();startQrLogin(true)}}
 async function logout(){if(!confirm('退出登录？'))return;
 try{await fetch('/api/logout',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'})}catch(e){}
 token='';nick='';username='';localStorage.removeItem('feiliaoToken');openModal('authBox');startQrLogin(true)}
@@ -1671,6 +1765,85 @@ async function commentMoment(id){const t=prompt('写评论');if(!t)return;
 await post('/api/moments',{action:'comment',id,nick,text:t});loadMoments()}
 async function deleteMoment(id){if(!confirm('删除这条动态？'))return;
 await post('/api/moments',{action:'delete',id,nick});loadMoments()}
+
+// 视频号
+let vfVideos=[],vfObserver=null,vfCurrentId='',vfFileData='';
+async function openVideoFeed(){document.getElementById('videoFeed').style.display='flex';await loadVideos()}
+function closeVideoFeed(){document.querySelectorAll('#vfList video').forEach(v=>v.pause());document.querySelectorAll('#vfList iframe').forEach(f=>f.removeAttribute('src'));
+if(vfObserver)vfObserver.disconnect();closeVfComments();closeVfPublish();
+document.getElementById('videoFeed').style.display='none'}
+async function loadVideos(){const box=document.getElementById('vfList');
+box.innerHTML='<div class="vf-empty">加载中…</div>';
+try{const r=await fetch('/api/videos',{headers:{Authorization:'Bearer '+token}});
+const d=await r.json();vfVideos=d.videos||[]}catch(e){vfVideos=[]}
+if(!vfVideos.length){box.innerHTML='<div class="vf-empty">🎬<br>还没有视频<br>发布第一个视频，让朋友刷到你<button onclick="openVfPublish()">发布视频</button></div>';return}
+box.innerHTML=vfVideos.map(v=>'<div class="vf-item" data-id="'+v.id+'">'
++(v.type==='bilibili'?'<iframe data-bvid="'+esc(v.bvid)+'" allowfullscreen allow="autoplay; fullscreen"></iframe>':'<video src="'+esc(v.url)+'" loop playsinline preload="metadata" onclick="toggleVfPlay(this)"></video>')
++'<div class="vf-info"><div class="vf-author">'+avHtml(v)+'<span>'+esc(v.nick)+'</span></div>'
++(v.text?'<div class="vf-text">'+esc(v.text)+'</div>':'')+'</div>'
++'<div class="vf-actions">'
++'<button class="vf-act'+(v.liked?' liked':'')+'" id="vfLike-'+v.id+'" onclick="likeVideo(\\''+v.id+'\\')"><span class="vf-ico">'+(v.liked?'❤️':'🤍')+'</span><span>'+v.likes+'</span></button>'
++'<button class="vf-act" onclick="openVfComments(\\''+v.id+'\\')"><span class="vf-ico">💬</span><span id="vfCCount-'+v.id+'">'+(v.comments||[]).length+'</span></button>'
++'<button class="vf-act" onclick="shareVideo()"><span class="vf-ico">↗️</span><span>转发</span></button>'
++(v.mine?'<button class="vf-act" onclick="deleteVideo(\\''+v.id+'\\')"><span class="vf-ico">🗑️</span><span>删除</span></button>':'')
++'</div></div>').join('');
+box.scrollTop=0;observeVfVideos()}
+function observeVfVideos(){if(vfObserver)vfObserver.disconnect();
+vfObserver=new IntersectionObserver(es=>{es.forEach(en=>{const vid=en.target.querySelector('video');
+const frame=en.target.querySelector('iframe');
+if(en.intersectionRatio>=0.6){vfCurrentId=en.target.dataset.id;
+if(vid)vid.play().catch(()=>{});
+if(frame&&!frame.src)frame.src='https://player.bilibili.com/player.html?bvid='+frame.dataset.bvid+'&autoplay=1&danmaku=0'}
+else{if(vid)vid.pause();if(frame&&frame.src)frame.removeAttribute('src')}})},{root:document.getElementById('vfList'),threshold:[0.6]});
+document.querySelectorAll('#vfList .vf-item').forEach(el=>vfObserver.observe(el))}
+function toggleVfPlay(vid){if(vid.paused)vid.play().catch(()=>{});else vid.pause()}
+async function likeVideo(id){const d=await post('/api/videos',{action:'like',id});
+if(!d.ok)return;const v=vfVideos.find(x=>x.id===id);if(v){v.likes=d.likes;v.liked=d.liked}
+const btn=document.getElementById('vfLike-'+id);
+if(btn){btn.classList.toggle('liked',!!d.liked);
+btn.innerHTML='<span class="vf-ico">'+(d.liked?'❤️':'🤍')+'</span><span>'+d.likes+'</span>'}}
+function openVfComments(id){vfCurrentId=id;renderVfComments();
+document.getElementById('vfComments').style.display='flex';
+setTimeout(()=>document.getElementById('vfCInput').focus(),80)}
+function closeVfComments(){document.getElementById('vfComments').style.display='none'}
+function renderVfComments(){const v=vfVideos.find(x=>x.id===vfCurrentId);
+const cs=v?(v.comments||[]):[];
+document.getElementById('vfCTitle').textContent=cs.length+' 条评论';
+document.getElementById('vfCList').innerHTML=cs.length?cs.map(c=>
+'<div class="vf-comment">'+avHtml(c)+'<div><b>'+esc(c.nick)+'</b><p>'+esc(c.text)+'</p></div></div>').join('')
+:'<div class="empty">还没有评论，来抢沙发</div>';
+const cnt=document.getElementById('vfCCount-'+vfCurrentId);if(cnt)cnt.textContent=cs.length}
+async function sendVfComment(){const inp=document.getElementById('vfCInput');
+const t=inp.value.trim();if(!t)return;inp.value='';
+const d=await post('/api/videos',{action:'comment',id:vfCurrentId,text:t});
+if(!d.ok){inp.value=t;return}
+const v=vfVideos.find(x=>x.id===vfCurrentId);if(v)v.comments=d.comments||[];
+renderVfComments()}
+async function deleteVideo(id){if(!confirm('删除这个视频？'))return;
+const d=await post('/api/videos',{action:'delete',id});if(d.ok)loadVideos()}
+function shareVideo(){const link='https://lh8.cc.cd';
+if(navigator.share){navigator.share({title:'飞聊视频号',text:'来飞聊刷视频',url:link}).catch(()=>{})}
+else if(navigator.clipboard){navigator.clipboard.writeText(link).then(()=>alert('链接已复制：'+link+'\\n发给朋友就能一起刷视频号'))}
+else alert('复制这个链接发给朋友：'+link)}
+function openVfPublish(){document.getElementById('vfPublish').style.display='flex'}
+function closeVfPublish(){document.getElementById('vfPublish').style.display='none';
+const pv=document.getElementById('vfPreview');pv.pause();pv.removeAttribute('src');pv.style.display='none';
+document.getElementById('vfPick').style.display='block';
+document.getElementById('vfText').value='';vfFileData=''}
+async function vfFileChosen(inp){const f=inp.files[0];inp.value='';if(!f)return;
+if(f.size>8*1024*1024)return alert('视频不能超过 8MB，选个短一点的');
+vfFileData=await fileToDataUrl(f);
+const pv=document.getElementById('vfPreview');pv.src=vfFileData;pv.style.display='block';
+document.getElementById('vfPick').style.display='none'}
+async function submitVfBili(){const inp=document.getElementById('vfBvid');
+const val=inp.value.trim();if(!val)return alert('粘贴B站视频链接或BV号');
+const d=await post('/api/videos',{type:'bilibili',bvid:val,text:document.getElementById('vfText').value.trim()});
+if(d.ok){inp.value='';closeVfPublish();loadVideos();alert('发布成功，排在视频号最前面')}}
+async function submitVfPublish(){if(!vfFileData)return alert('先选择视频');
+const btn=document.getElementById('vfSendBtn');btn.disabled=true;btn.textContent='发表中…';
+const d=await post('/api/videos',{text:document.getElementById('vfText').value.trim(),media:vfFileData});
+btn.disabled=false;btn.textContent='发表';
+if(d.ok){closeVfPublish();loadVideos();alert('发布成功，排在视频号最前面')}}
 // 管理员
 let adminPw=sessionStorage.getItem('adminPw')||'';
 let admMod='overview',admCache={};
@@ -2443,7 +2616,7 @@ http.createServer((req, res) => {
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
     'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=(self)',
-    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' data: blob:; connect-src 'self' https: wss:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com https://github.com"
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss:; font-src 'self' data:; frame-src https://player.bilibili.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com https://github.com"
   }, headers || {}));
   const u = new URL(req.url, 'http://x');
   const url = u.pathname;
@@ -2745,7 +2918,16 @@ http.createServer((req, res) => {
     if (!item) { res.writeHead(404); return res.end('not found'); }
     const buf = Buffer.from(item.data, 'base64');
     const dl = u.searchParams.get('download');
-    res.writeHead(200, { 'Content-Type': item.mime, 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=31536000, immutable', ...(dl ? { 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(dl) } : {}) });
+    const baseHeaders = { 'Content-Type': item.mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=31536000, immutable', ...(dl ? { 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(dl) } : {}) };
+    const range = req.headers.range && String(req.headers.range).match(/^bytes=(\d*)-(\d*)$/);
+    if (range && (range[1] || range[2])) {
+      let start = range[1] ? parseInt(range[1]) : Math.max(0, buf.length - parseInt(range[2]));
+      let end = range[1] && range[2] ? Math.min(parseInt(range[2]), buf.length - 1) : buf.length - 1;
+      if (start > end || start >= buf.length) { res.writeHead(416, { 'Content-Range': 'bytes */' + buf.length }); return res.end(); }
+      res.writeHead(206, { ...baseHeaders, 'Content-Range': 'bytes ' + start + '-' + end + '/' + buf.length, 'Content-Length': end - start + 1 });
+      return res.end(buf.slice(start, end + 1));
+    }
+    res.writeHead(200, { ...baseHeaders, 'Content-Length': buf.length });
     return res.end(buf);
   }
   if (url === '/api/state') { const acc = requireAuth(req, res); if (!acc) return;
@@ -2886,6 +3068,64 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     db.moments.push(mo); if (db.moments.length > 500) db.moments.splice(0, db.moments.length - 500);
     save(); json(res, 200, { ok: true, id: mo.id });
   }); }
+  if (url === '/api/videos' && req.method === 'GET') { const acc = requireAuth(req, res); if (!acc) return;
+    const list = db.videos.slice().sort((a, b) =>
+      ((a.sample ? 1 : 0) - (b.sample ? 1 : 0)) || (b.ts - a.ts)).slice(0, 100)
+      .map(v => ({ id: v.id, nick: v.nick, avatar: v.avatar || '', text: v.text || '',
+        url: v.url || (v.mediaId ? '/api/media/' + v.mediaId : ''), type: v.type || 'video', bvid: v.bvid || '', sample: !!v.sample, mine: v.nick === acc.nick && !v.sample,
+        likes: (v.likes || []).length, liked: (v.likes || []).includes(acc.nick),
+        comments: v.comments || [], ts: v.ts }));
+    return json(res, 200, { videos: list });
+  }
+  if (url === '/api/videos' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return; return body(req, d => {
+    const nick = acc.nick;
+    if (db.banned.includes(nick)) return json(res, 403, { error: '你已被管理员封禁' });
+    if (d.action === 'like' || d.action === 'comment' || d.action === 'delete') {
+      const v = db.videos.find(x => String(x.id) === String(d.id));
+      if (!v) return json(res, 404, { error: '视频不存在' });
+      if (d.action === 'like') { v.likes = v.likes || [];
+        v.likes = v.likes.includes(nick) ? v.likes.filter(x => x !== nick) : [...v.likes, nick]; }
+      if (d.action === 'comment') {
+        if (!rateLimit('videocomment|' + acc.username, 60, 60 * 1000))
+          return json(res, 429, { error: '评论太频繁了，稍后再试' });
+        const t = String(d.text || '').trim().slice(0, 200);
+        if (!t) return json(res, 400, { error: '评论不能为空' });
+        (v.comments = v.comments || []).push({ nick, text: t, ts: Date.now() });
+        if (v.comments.length > 500) v.comments.splice(0, v.comments.length - 500); }
+      if (d.action === 'delete') {
+        if (v.sample) return json(res, 403, { error: '示例视频不能删除' });
+        if (v.nick !== nick) return json(res, 403, { error: '只能删自己的视频' });
+        if (v.mediaId) delete db.media[v.mediaId];
+        db.videos = db.videos.filter(x => x !== v); }
+      save(); return json(res, 200, { ok: true, likes: (v.likes || []).length,
+        liked: (v.likes || []).includes(nick), comments: v.comments || [] });
+    }
+    if (!rateLimit('videopost|' + acc.username, 20, 60 * 60 * 1000))
+      return json(res, 429, { error: '发布太频繁了，稍后再试' });
+    const text = String(d.text || '').trim().slice(0, 200);
+    if (d.bvid || d.type === 'bilibili') {
+      const bm = String(d.bvid || '').match(/BV[0-9A-Za-z]{10}/);
+      if (!bm) return json(res, 400, { error: 'BV号不对，粘贴B站视频链接或BV号' });
+      const bv = { id: 'v' + Date.now().toString(36) + Math.floor(Math.random() * 1e6), nick,
+        avatar: acc.avatar || '', text: text || '分享了一个B站视频', type: 'bilibili', bvid: bm[0],
+        mediaId: '', url: '', sample: false, likes: [], comments: [], ts: Date.now() };
+      db.videos.push(bv); save(); return json(res, 200, { ok: true, id: bv.id });
+    }
+    const media = String(d.media || '');
+    const m = media.match(/^data:(video\/[\w.+-]+);base64,(.+)$/s);
+    if (!m) return json(res, 400, { error: '请选择视频文件' });
+    if (media.length > MEDIA_LIMIT.video) return json(res, 413, { error: '视频不能超过 8MB，选个短一点的' });
+    const mediaId = 'vd' + Date.now().toString(36) + Math.floor(Math.random() * 1e6);
+    db.media[mediaId] = { mime: m[1], data: m[2] };
+    const v = { id: 'v' + Date.now().toString(36) + Math.floor(Math.random() * 1e6), nick,
+      avatar: acc.avatar || '', text, type: 'video', bvid: '', mediaId, url: '', sample: false, likes: [], comments: [], ts: Date.now() };
+    db.videos.push(v);
+    const mine = db.videos.filter(x => !x.sample);
+    if (mine.length > 200) { const drop = mine.slice(0, mine.length - 200);
+      drop.forEach(x => { if (x.mediaId) delete db.media[x.mediaId]; });
+      db.videos = db.videos.filter(x => !drop.includes(x)); }
+    save(); json(res, 200, { ok: true, id: v.id });
+  }); }
   if ((url === '/api/admin' || url.startsWith('/api/admin/')) && req.method === 'POST') return body(req, async d => {
     const admKey = 'adminfail|' + ipOf(req);
     if (!ratePeek(admKey, 5, 15 * 60 * 1000))
@@ -2946,7 +3186,7 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
           !data.accounts || typeof data.accounts !== 'object' || !Array.isArray(data.rooms))
         return json(res, 400, { error: '导入文件格式不对，需要飞聊导出的 JSON' });
       const keepPw = db.adminPassword;
-      db = Object.assign({ messages: [], rooms: [], media: {}, moments: [], users: {},
+      db = Object.assign({ messages: [], rooms: [], media: {}, moments: [], videos: [], users: {},
         accounts: {}, sessions: {}, announcement: '', banned: [], settings: {} }, data);
       if (!db.adminPassword) db.adminPassword = keepPw;
       if (!db.demoPassword) db.demoPassword = '';
@@ -2954,6 +3194,7 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
       db.sessions = {};
       if (!db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
       if (!db.media) db.media = {}; if (!db.moments) db.moments = [];
+      if (!db.videos) db.videos = []; seedSampleVideos();
       if (!db.users) db.users = {}; if (!db.settings) db.settings = {};
       ['googleLogin','githubLogin','passwordLogin','phoneLogin','register','emailCode','captcha'].forEach(k => { if (typeof db.settings[k] !== 'boolean') db.settings[k] = true; });
       if (typeof db.settings.maintenance !== 'boolean') db.settings.maintenance = false;
