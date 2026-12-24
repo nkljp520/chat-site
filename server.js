@@ -675,6 +675,35 @@ font-size:15px;font-weight:500;letter-spacing:.25px;box-shadow:none;backdrop-fil
 #authBox .auth-policy{color:#b2b2b2;font-size:12px;margin:18px 0 0;text-align:center}
 #authBox .auth-agree a,#authBox .auth-policy a{color:#576b95;text-decoration:none}
 @media (max-width:480px){#authBox .card{padding:48px 26px 34px}}
+/* 微信式登录/注册 */
+#authBox .card{display:flex;flex-direction:column;padding-top:56px}
+#authBox .biglogo{background:none;box-shadow:none;width:76px;height:76px;border-radius:16px;overflow:hidden}
+#authBox .biglogo img{width:100%;height:100%;display:block}
+#authBox h2{text-align:center;font-size:22px;letter-spacing:2px;text-indent:2px;font-weight:600}
+#authBox #authHint{text-align:center;margin-bottom:30px}
+#authBox .auth-row{display:flex;align-items:center;border-bottom:1px solid #e5e5e5}
+#authBox .auth-row>span{flex:none;width:62px;font-size:16px;color:#191919}
+#authBox .auth-row input{border-bottom:0!important}
+#authBox .auth-code-row{border-bottom:1px solid #e5e5e5;align-items:center}
+#authBox .auth-code-row>span{flex:none;width:62px;font-size:16px;color:#191919}
+#authBox .auth-code-row input{border-bottom:0!important}
+#authBox .auth-code-btn{border-bottom:0}
+#authBox .auth-tabs{order:30;border-bottom:0;margin:26px 0 0;justify-content:center;gap:0}
+#authBox .auth-tabs button{flex:none;font-size:14px;padding:6px 18px;color:#576b95!important;font-weight:400;box-shadow:none!important}
+#authBox .auth-tabs button:first-child{border-right:1px solid #e5e5e5}
+#authBox .login-method{order:5;margin:18px 0 0;justify-content:center;gap:0}
+#authBox .login-method button{flex:none;background:none;border:0;font-size:14px;color:#576b95;padding:6px 14px}
+#authBox .login-method button:not(.ghost){background:none;color:#07c160;font-weight:600}
+#authSubmit{order:6;border-radius:8px;padding:14px;font-size:17px}
+#authBox .auth-divider{order:10}
+#authBox .auth-google,#authBox .auth-oauth{order:11;border-radius:8px}
+#authBox .auth-note{order:20;text-align:center}
+#authBox .auth-agree{order:7}
+#authBox .auth-policy{order:31}
+@media (prefers-color-scheme:dark){#authBox{background:#111}#authBox .card{background:#111;color:#eee}
+#authBox h2,#authBox .auth-row>span,#authBox .auth-code-row>span{color:#eee}
+#authBox input[type=text],#authBox input[type=password]{color:#eee}
+#authBox .auth-row,#authBox .auth-code-row{border-color:#333}}
 </style></head><body>
 <header><div class="hrow">
 <button class="ghost" id="backBtn" onclick="backToList()">‹ 返回</button>
@@ -750,18 +779,18 @@ font-size:15px;font-weight:500;letter-spacing:.25px;box-shadow:none;backdrop-fil
 </nav>
 
 <div class="modal" id="authBox" style="display:flex;z-index:40"><div class="card nickcard">
-<div class="biglogo">✈️</div><h2 id="authTitle">飞聊</h2><p class="hint" id="authHint">登录后开始聊天</p>
+<div class="biglogo"><img src="/icon-192.png" alt="飞聊"></div><h2 id="authTitle">登录飞聊</h2><p class="hint" id="authHint">登录后开始聊天</p>
 <div class="auth-tabs">
 <button id="authTabLogin" onclick="authMode('login')">登录</button>
 <button id="authTabRegister" class="ghost" onclick="authMode('register')">注册</button></div>
 <div class="login-method" id="loginMethod">
 <button id="loginByPassword" onclick="loginMode('password')">密码登录</button>
 <button id="loginByCode" class="ghost" onclick="loginMode('code')">验证码登录</button></div>
-<input type="text" id="authUser" placeholder="邮箱 / 手机号 / 用户名" maxlength="60" autocomplete="username">
-<input type="text" id="authNick" placeholder="昵称（注册时填）" maxlength="20" style="display:none">
-<input type="password" id="authPass" placeholder="密码（至少6位）" autocomplete="current-password">
+<div class="auth-row"><span>账号</span><input type="text" id="authUser" placeholder="邮箱 / 手机号 / 用户名" maxlength="60" autocomplete="username"></div>
+<div class="auth-row" id="authNickRow" style="display:none"><span>昵称</span><input type="text" id="authNick" placeholder="取个昵称" maxlength="20"></div>
+<div class="auth-row" id="authPassRow"><span>密码</span><input type="password" id="authPass" placeholder="请填写密码" autocomplete="current-password"></div>
 <div class="auth-code-row" id="authCodeRow" style="display:none">
-<input type="text" id="authCode" placeholder="邮箱验证码（6位数字）" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+<span>验证码</span><input type="text" id="authCode" placeholder="邮箱验证码（6位数字）" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
 <button class="auth-code-btn" id="authCodeBtn" onclick="sendEmailCode()">获取验证码</button></div>
 <button id="authSubmit" onclick="submitAuth()">登录</button>
 <div class="auth-divider" id="authDivider">其他登录方式</div>
@@ -919,7 +948,7 @@ if(codeOff)loginMethod='password';
 const codeLogin=authTab==='login'&&loginMethod==='code'&&!codeOff;
 const noLocalLogin=authTab==='login'&&passOff&&codeOff;
 const show=(authTab==='register'&&!codeOff)||codeLogin;
-document.getElementById('authCodeRow').style.display=show?'':'none';
+document.getElementById('authCodeRow').style.display=show?'flex':'none';
 if(!show)document.getElementById('authCode').value='';
 document.getElementById('loginMethod').style.display=(authTab==='login'&&!noLocalLogin)?'':'none';
 document.getElementById('loginByPassword').className=loginMethod==='password'?'':'ghost';
@@ -927,7 +956,7 @@ document.getElementById('loginByCode').className=loginMethod==='code'?'':'ghost'
 document.getElementById('loginByPassword').style.display=passOff?'none':'';
 document.getElementById('loginByCode').style.display=codeOff?'none':'';
 document.getElementById('authUser').style.display=noLocalLogin?'none':'';
-document.getElementById('authPass').style.display=(codeLogin||noLocalLogin)?'none':'';
+document.getElementById('authPassRow').style.display=(codeLogin||noLocalLogin)?'none':'flex';
 document.getElementById('authSubmit').style.display=noLocalLogin?'none':'';
 document.getElementById('authUser').placeholder=codeLogin?'邮箱（验证码登录仅支持邮箱）':
 (phoneOff?'邮箱 / 用户名':'邮箱 / 手机号 / 用户名');
@@ -940,8 +969,9 @@ document.getElementById('authNote').textContent=authTab==='register'?
 codeLogin?'验证码登录仅支持邮箱：填邮箱点获取验证码'+(phoneOff?'。': '（手机号没有短信验证码，请用密码登录）。')+'没账号？点上面「注册」。':
 '密码登录：邮箱'+(phoneOff?'':'/手机号')+'/用户名+密码。'+(codeOff?'':'也可以切换验证码登录（仅邮箱）。')+'没账号？点上面「注册」。')}
 function authMode(m){authTab=m;
-document.getElementById('authNick').style.display=m==='register'?'block':'none';
-document.getElementById('authSubmit').textContent=m==='register'?'注册并进入':'登录';
+document.getElementById('authNickRow').style.display=m==='register'?'flex':'none';
+document.getElementById('authTitle').textContent=m==='register'?'注册飞聊':'登录飞聊';
+document.getElementById('authSubmit').textContent=m==='register'?'注册':'登录';
 document.getElementById('authHint').textContent=m==='register'?'建个账号，资料跟着账号走':'登录后开始聊天';
 document.getElementById('authTabLogin').className=m==='login'?'':'ghost';
 document.getElementById('authTabRegister').className=m==='register'?'':'ghost';
