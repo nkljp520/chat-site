@@ -416,40 +416,77 @@ function makeSliderChallenge() {
   const W = 320, H = 160, P = 46; // 图片尺寸与拼图块边长（逻辑像素）
   const targetLeft = 105 + crypto.randomInt(144); // 105..248，缺口不在最左/最右
   const pieceY = 24 + crypto.randomInt(58); // 缺口顶部（含凸起）24..81
-  const palettes = [['#7dd3fc', '#0ea5e9', '#065f46'], ['#fda4af', '#f59e0b', '#7c2d12'],
-    ['#a5b4fc', '#6366f1', '#1e3a8a'], ['#6ee7b7', '#059669', '#134e4a'], ['#fcd34d', '#f97316', '#831843']];
-  const pal = palettes[crypto.randomInt(palettes.length)];
-  const sunX = 40 + crypto.randomInt(240), sunY = 26 + crypto.randomInt(34);
-  let dots = '';
-  for (let i = 0; i < 46; i++)
-    dots += '<circle cx="' + crypto.randomInt(W) + '" cy="' + crypto.randomInt(H) +
-      '" r="' + (1 + crypto.randomInt(3)) + '" fill="#ffffff" opacity="' + (0.25 + crypto.randomInt(50) / 100) + '"/>';
-  const hill = base => { let pts = '0,' + H + ' 0,' + base;
-    for (let x = 40; x <= W; x += 40) pts += ' ' + x + ',' + (base - 18 + crypto.randomInt(37));
-    return pts + ' ' + W + ',' + H; };
-  const gap = '<g><rect x="' + targetLeft + '" y="' + (pieceY + 8) + '" width="' + P + '" height="' + P +
-    '" rx="8" fill="rgba(0,0,0,0.45)" stroke="#ffffff" stroke-width="2" stroke-dasharray="5 4"/>' +
-    '<circle cx="' + (targetLeft + P / 2) + '" cy="' + (pieceY + 8) + '" r="8" fill="rgba(0,0,0,0.45)"' +
-    ' stroke="#ffffff" stroke-width="2" stroke-dasharray="5 4"/></g>';
+  // 自然风景：柔和天空渐变 + 云雾 + 层叠山峦 + 草地/湖光，拼图块为原图对应位置的真实裁切
+  const scenes = [
+    { sky: ['#a8d4ea', '#dceef5', '#fdf0d0'], sun: '#fff2bd', far: '#93b7c9', mid: '#5f8f74', near: '#33684e', ground: ['#8fbf6f', '#41794c'] },
+    { sky: ['#b7ddf0', '#eaf6ef', '#fff6da'], sun: '#fff7cf', far: '#a3c3b8', mid: '#6d9c7c', near: '#3a7050', ground: ['#a4c96e', '#4d8448'] },
+    { sky: ['#f6c99b', '#f9e2c4', '#fdf3dc'], sun: '#ffe3a3', far: '#b08d8a', mid: '#77686e', near: '#3f5a4c', ground: ['#7da05e', '#3c6b47'] },
+    { sky: ['#9fc8e8', '#d9ecf7', '#eef7ee'], sun: '#ffffff', far: '#8fb0c4', mid: '#57806e', near: '#2c5f4a', ground: ['#86b96a', '#39704a'] }];
+  const sc = scenes[crypto.randomInt(scenes.length)];
+  const sunX = 46 + crypto.randomInt(228), sunY = 30 + crypto.randomInt(30);
+  const rnd = n => crypto.randomInt(n);
+  // 平滑山脊线（二次贝塞尔过中点，避免卡通折线）
+  const ridge = (base, amp) => { const pts = [];
+    for (let x = -20; x <= W + 20; x += 42) pts.push([x, base - amp + rnd(amp * 2 + 1)]);
+    let d = 'M-20 ' + H + ' L-20 ' + pts[0][1];
+    for (let i = 1; i < pts.length - 1; i++) { const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
+      d += ' Q' + pts[i][0] + ' ' + pts[i][1] + ' ' + mx + ' ' + my; }
+    return d + ' L' + (W + 20) + ' ' + pts[pts.length - 1][1] + ' L' + (W + 20) + ' ' + H + ' Z'; };
+  const cloud = (x, y, k, op) => '<g fill="#ffffff" opacity="' + op + '" filter="url(#soft)">' +
+    '<ellipse cx="' + x + '" cy="' + y + '" rx="' + 34 * k + '" ry="' + 9 * k + '"/>' +
+    '<ellipse cx="' + (x - 18 * k) + '" cy="' + (y + 3 * k) + '" rx="' + 20 * k + '" ry="' + 7 * k + '"/>' +
+    '<ellipse cx="' + (x + 20 * k) + '" cy="' + (y + 3 * k) + '" rx="' + 22 * k + '" ry="' + 7 * k + '"/></g>';
+  let clouds = '';
+  for (let i = 0; i < 4; i++) clouds += cloud(30 + rnd(270), 18 + rnd(44), 0.7 + rnd(60) / 100, (0.35 + rnd(35) / 100).toFixed(2));
+  let trees = '';
+  for (let i = 0; i < 16; i++) { const x = 4 + rnd(W - 8), y = 126 + rnd(20), h = 11 + rnd(11), w = h * 0.34;
+    trees += '<path d="M' + x + ' ' + (y - h) + ' L' + (x + w) + ' ' + y + ' L' + (x + w * 0.35) + ' ' + y +
+      ' L' + (x + w * 0.35) + ' ' + (y + 3) + ' L' + (x - w * 0.35) + ' ' + (y + 3) + ' L' + (x - w * 0.35) + ' ' + y +
+      ' L' + (x - w) + ' ' + y + ' Z" fill="' + sc.near + '" opacity="' + (0.55 + rnd(40) / 100).toFixed(2) + '"/>'; }
+  let grass = '';
+  for (let i = 0; i < 70; i++) { const x = rnd(W), y = 140 + rnd(18);
+    grass += '<path d="M' + x + ' ' + y + ' q1 -' + (3 + rnd(4)) + ' ' + (2 + rnd(3)) + ' -' + (5 + rnd(4)) +
+      '" stroke="#eaf7d8" stroke-width="1" fill="none" opacity="' + (0.15 + rnd(30) / 100).toFixed(2) + '"/>'; }
+  let sparkle = '';
+  for (let i = 0; i < 22; i++) { const x = rnd(W), y = 122 + rnd(34), len = 6 + rnd(16);
+    sparkle += '<line x1="' + x + '" y1="' + y + '" x2="' + (x + len) + '" y2="' + y +
+      '" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" opacity="' + (0.08 + rnd(16) / 100).toFixed(2) + '"/>'; }
+  const defs = '<defs>' +
+    '<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + sc.sky[0] +
+    '"/><stop offset="0.55" stop-color="' + sc.sky[1] + '"/><stop offset="1" stop-color="' + sc.sky[2] + '"/></linearGradient>' +
+    '<linearGradient id="gnd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + sc.ground[0] +
+    '"/><stop offset="1" stop-color="' + sc.ground[1] + '"/></linearGradient>' +
+    '<linearGradient id="haze" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/>' +
+    '<stop offset="1" stop-color="#ffffff" stop-opacity="0.45"/></linearGradient>' +
+    '<radialGradient id="glow"><stop offset="0" stop-color="' + sc.sun + '" stop-opacity="0.95"/>' +
+    '<stop offset="0.35" stop-color="' + sc.sun + '" stop-opacity="0.45"/><stop offset="1" stop-color="' + sc.sun + '" stop-opacity="0"/></radialGradient>' +
+    '<radialGradient id="vig" cx="0.5" cy="0.42" r="0.85"><stop offset="0.62" stop-color="#0a2e22" stop-opacity="0"/>' +
+    '<stop offset="1" stop-color="#0a2e22" stop-opacity="0.20"/></radialGradient>' +
+    '<filter id="soft" x="-40%" y="-80%" width="180%" height="260%"><feGaussianBlur stdDeviation="3.2"/></filter></defs>';
+  const sceneBody = '<rect width="' + W + '" height="' + H + '" fill="url(#sky)"/>' +
+    '<circle cx="' + sunX + '" cy="' + sunY + '" r="52" fill="url(#glow)"/>' +
+    '<circle cx="' + sunX + '" cy="' + sunY + '" r="13" fill="' + sc.sun + '" opacity="0.95"/>' + clouds +
+    '<path d="' + ridge(96, 17) + '" fill="' + sc.far + '" opacity="0.72"/>' +
+    '<rect y="58" width="' + W + '" height="58" fill="url(#haze)"/>' +
+    '<path d="' + ridge(114, 14) + '" fill="' + sc.mid + '" opacity="0.88"/>' +
+    '<path d="' + ridge(130, 10) + '" fill="' + sc.near + '" opacity="0.92"/>' +
+    '<path d="' + ridge(142, 6) + '" fill="url(#gnd)"/>' + sparkle + trees + grass +
+    '<rect width="' + W + '" height="' + H + '" fill="url(#vig)"/>';
+  const shape = (x, y) => 'M' + (x + 8) + ' ' + (y + 8) + ' H' + (x + P / 2 - 8) +
+    ' A8 8 0 1 1 ' + (x + P / 2 + 8) + ' ' + (y + 8) + ' H' + (x + P - 8) +
+    ' Q' + (x + P) + ' ' + (y + 8) + ' ' + (x + P) + ' ' + (y + 16) +
+    ' V' + (y + P) + ' Q' + (x + P) + ' ' + (y + P + 8) + ' ' + (x + P - 8) + ' ' + (y + P + 8) +
+    ' H' + (x + 8) + ' Q' + x + ' ' + (y + P + 8) + ' ' + x + ' ' + (y + P) +
+    ' V' + (y + 16) + ' Q' + x + ' ' + (y + 8) + ' ' + (x + 8) + ' ' + (y + 8) + ' Z';
+  const gap = '<path d="' + shape(targetLeft, pieceY) + '" fill="rgba(12,34,26,0.42)"' +
+    ' stroke="rgba(255,255,255,0.95)" stroke-width="1.6" stroke-dasharray="5 4" stroke-linejoin="round"/>';
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">' +
-    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
-    '<stop offset="0" stop-color="' + pal[0] + '"/><stop offset="1" stop-color="' + pal[1] + '"/></linearGradient></defs>' +
-    '<rect width="' + W + '" height="' + H + '" fill="url(#g)"/>' +
-    '<circle cx="' + sunX + '" cy="' + sunY + '" r="17" fill="#fff7cc" opacity="0.95"/>' + dots +
-    '<polygon points="' + hill(112) + '" fill="' + pal[2] + '" opacity="0.55"/>' +
-    '<polygon points="' + hill(132) + '" fill="' + pal[2] + '" opacity="0.85"/>' + gap + '</svg>';
-  let pieceDots = '';
-  for (let i = 0; i < 14; i++)
-    pieceDots += '<circle cx="' + crypto.randomInt(P) + '" cy="' + (8 + crypto.randomInt(P)) +
-      '" r="' + (1 + crypto.randomInt(3)) + '" fill="#ffffff" opacity="0.65"/>';
+    defs + sceneBody + gap + '</svg>';
   const piece = '<svg xmlns="http://www.w3.org/2000/svg" width="' + P + '" height="' + (P + 8) +
-    '" viewBox="0 0 ' + P + ' ' + (P + 8) + '">' +
-    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
-    '<stop offset="0" stop-color="' + pal[1] + '"/><stop offset="1" stop-color="' + pal[0] + '"/></linearGradient></defs>' +
-    '<rect x="1" y="9" width="' + (P - 2) + '" height="' + (P - 2) + '" rx="8" fill="url(#g)" stroke="#ffffff" stroke-width="2"/>' +
-    '<circle cx="' + (P / 2) + '" cy="8" r="8" fill="' + pal[1] + '" stroke="#ffffff" stroke-width="2"/>' +
-    pieceDots + '<text x="' + (P / 2) + '" y="' + (P / 2 + 16) +
-    '" font-size="20" text-anchor="middle">✈️</text></svg>';
+    '" viewBox="' + targetLeft + ' ' + pieceY + ' ' + P + ' ' + (P + 8) + '">' + defs +
+    '<clipPath id="clip"><path d="' + shape(targetLeft, pieceY) + '"/></clipPath>' +
+    '<g clip-path="url(#clip)">' + sceneBody + '</g>' +
+    '<path d="' + shape(targetLeft, pieceY) + '" fill="none" stroke="rgba(255,255,255,0.95)" stroke-width="1.6" stroke-linejoin="round"/></svg>';
   const id = crypto.randomBytes(16).toString('hex');
   sliderChallenges[id] = { target: targetLeft / (W - P), exp: Date.now() + 2 * 60 * 1000, created: Date.now() };
   return { id, image: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg),
@@ -1007,21 +1044,38 @@ font-size:16.5px;font-weight:600;box-shadow:none;letter-spacing:2px}
 #authSubmit:active{background:#06ad56;transform:none;filter:none}
 #authBox .auth-divider{display:flex;align-items:center;gap:12px;margin:34px 0 18px;color:#b2b2b2;font-size:12px}
 #authBox .auth-divider::before,#authBox .auth-divider::after{content:"";flex:1;height:1px;background:#ededed}
-#sliderBox{z-index:65}
-#sliderBox .card{max-width:380px}
-.slider-stage{position:relative;width:100%;aspect-ratio:2/1;border-radius:8px;overflow:hidden;background:#e8f2ee;touch-action:none}
+#sliderBox{z-index:65;background:rgba(10,26,20,.38);backdrop-filter:blur(8px) saturate(150%);-webkit-backdrop-filter:blur(8px) saturate(150%)}
+#sliderBox .card,html.liquid #sliderBox .card{width:min(352px,calc(100vw - 44px));max-width:352px;padding:20px 20px 10px;border-radius:24px;
+background:rgba(255,255,255,.92);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);
+border:1px solid rgba(255,255,255,.75);box-shadow:0 18px 48px rgba(8,40,30,.22),inset 0 1px 0 rgba(255,255,255,.9);color:#191919}
+#sliderBox h3{margin:0;font-size:16.5px;font-weight:600;text-align:center;letter-spacing:.5px}
+#sliderBox .hint{margin:6px 0 14px;font-size:12.5px;color:#9a9a9a;text-align:center}
+.slider-stage{position:relative;width:100%;aspect-ratio:2/1;border-radius:16px;overflow:hidden;background:#dcefe4;touch-action:none;
+box-shadow:inset 0 0 0 1px rgba(0,0,0,.06),0 4px 14px rgba(20,70,50,.12)}
 .slider-stage img.bg{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
-#sliderPiece{position:absolute;left:0;pointer-events:none;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
-.slider-track{position:relative;height:44px;margin-top:14px;background:#ededed;border-radius:22px;touch-action:none;user-select:none;-webkit-user-select:none}
-.slider-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#07c160;border-radius:22px;opacity:.85}
-.slider-text{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#888;font-size:13.5px;pointer-events:none}
-.slider-track.ok .slider-text{color:#fff;font-weight:600}
-#sliderHandle{position:absolute;left:0;top:0;width:52px;height:44px;border-radius:22px;background:#fff;color:#07c160;
-display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:700;cursor:grab;
-box-shadow:0 2px 8px rgba(0,0,0,.22);touch-action:none}
-#sliderHandle:active{cursor:grabbing}
-.slider-track.ok #sliderHandle{color:#fff;background:#07c160}
-#sliderMsg{min-height:20px;color:#e64340;font-size:13px;margin:10px 0 0;text-align:center}
+#sliderPiece{position:absolute;left:0;pointer-events:none;filter:drop-shadow(0 3px 6px rgba(10,40,28,.45))}
+.slider-track{position:relative;height:40px;margin-top:14px;background:#f1f3f2;border-radius:999px;touch-action:none;user-select:none;-webkit-user-select:none;
+box-shadow:inset 0 1px 3px rgba(0,0,0,.07),inset 0 0 0 1px rgba(0,0,0,.03)}
+.slider-fill{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;
+background:linear-gradient(90deg,rgba(7,193,96,.28),rgba(7,193,96,.5))}
+.slider-text{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#a3a8a5;font-size:13px;letter-spacing:1px;pointer-events:none}
+.slider-track.ok .slider-text{color:#07a050;font-weight:600}
+#sliderHandle{position:absolute;left:0;top:0;width:40px;height:40px;border-radius:50%;
+background:linear-gradient(145deg,#22d67c,#07c160 60%,#06ad56);color:#fff;
+display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:600;line-height:1;cursor:grab;
+box-shadow:0 4px 12px rgba(7,193,96,.45),inset 0 1px 0 rgba(255,255,255,.55);touch-action:none}
+#sliderHandle:active{cursor:grabbing;transform:scale(1.06)}
+.slider-track.ok #sliderHandle{color:#fff;background:linear-gradient(145deg,#22d67c,#06ad56);font-size:17px}
+#sliderMsg{min-height:18px;color:#e64340;font-size:12.5px;margin:8px 0 0;text-align:center}
+#sliderBox .slider-cancel,#sliderBox .slider-cancel.ghost{width:100%;margin:2px 0 4px;padding:9px 0;background:none;border:0;
+box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;color:#9a9a9a;font-size:14px}
+#sliderBox .slider-cancel:active{opacity:.55;transform:none;filter:none}
+html[data-theme="dark"] #sliderBox .card,html.liquid[data-theme="dark"] #sliderBox .card{background:rgba(30,30,32,.92);color:#f2f2f2;
+border-color:rgba(255,255,255,.14);box-shadow:0 18px 48px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.14)}
+html[data-theme="dark"] #sliderBox .hint{color:#8e8e93}
+html[data-theme="dark"] .slider-track{background:#2c2c2e;box-shadow:inset 0 1px 3px rgba(0,0,0,.4)}
+html[data-theme="dark"] .slider-text{color:#8e8e93}
+html[data-theme="dark"] #sliderBox .slider-cancel{color:#8e8e93}
 @keyframes sliderShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .slider-shake{animation:sliderShake .3s}
 #authBox .auth-google{width:100%;min-height:44px;padding:11px 12px;background:#fff;color:#3c4043;border:1px solid #dadce0;border-radius:4px;
@@ -1752,9 +1806,9 @@ html.liquid .sheet-card{background:var(--liq-strong)}
 <div class="slider-stage" id="sliderStage"><img class="bg" id="sliderBg" alt="验证图片"><img id="sliderPiece" alt="拼图块"></div>
 <div class="slider-track" id="sliderTrack"><div class="slider-fill" id="sliderFill"></div>
 <div class="slider-text" id="sliderText">向右滑动完成验证</div>
-<div id="sliderHandle">»</div></div>
+<div id="sliderHandle">›</div></div>
 <p id="sliderMsg"></p>
-<button class="ghost" style="width:100%" onclick="closeSlider()">取消</button></div></div>
+<button class="ghost slider-cancel" onclick="closeSlider()">取消</button></div></div>
 
 <div class="modal" id="profileBox"><div class="card"><h3>个人资料</h3>
 <label class="hint">昵称</label><input type="text" id="profNick" maxlength="20">
@@ -1898,7 +1952,7 @@ piece.style.left=(r*Math.max(0,stage.clientWidth-piece.clientWidth))+'px'}
 async function loadSlider(){sliderChallenge='';sliderBusy=false;
 const track=document.getElementById('sliderTrack');
 track.classList.remove('ok');document.getElementById('sliderText').textContent='向右滑动完成验证';
-document.getElementById('sliderHandle').textContent='»';
+document.getElementById('sliderHandle').textContent='›';
 document.getElementById('sliderMsg').textContent='';
 try{const r=await fetch('/api/captcha/slider');const d=await r.json();
 if(d.enabled===false){captchaEnabled=false;closeModal('sliderBox');
@@ -4090,8 +4144,26 @@ http.createServer((req, res) => {
       exp: now + 15 * 60 * 1000, attempts: 0, lastSent: now };
     if (process.env.FEILIAO_EMAIL_CODE_TEST === '1' && !process.env.RESEND_API_KEY)
       return json(res, 200, { ok: true, testCode: code, hint: '本地测试模式' });
+    const mailHtml = '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1"></head>' +
+      '<body style="margin:0;padding:0;background:#f2f5f3;font-family:-apple-system,BlinkMacSystemFont,&quot;PingFang SC&quot;,&quot;Microsoft YaHei&quot;,sans-serif">' +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f5f3;padding:32px 16px"><tr><td align="center">' +
+      '<table role="presentation" width="420" cellpadding="0" cellspacing="0" style="max-width:420px;width:100%;background:#ffffff;border-radius:20px;overflow:hidden;box-shadow:0 8px 30px rgba(10,60,40,.10)">' +
+      '<tr><td align="center" style="background:linear-gradient(135deg,#0bd06e,#07c160 55%,#06ad56);padding:28px 24px 22px">' +
+      '<img src="https://lh8.cc.cd/icon-192.png" width="64" height="64" alt="飞聊" style="display:block;width:64px;height:64px;border-radius:16px;box-shadow:0 6px 16px rgba(0,0,0,.18)">' +
+      '<div style="margin-top:12px;color:#ffffff;font-size:20px;font-weight:700;letter-spacing:2px">飞聊</div>' +
+      '<div style="margin-top:4px;color:rgba(255,255,255,.85);font-size:12.5px;letter-spacing:1px">安全验证</div></td></tr>' +
+      '<tr><td style="padding:26px 28px 8px;text-align:center;color:#555555;font-size:14px;line-height:1.7">你好，你的飞聊验证码是</td></tr>' +
+      '<tr><td style="padding:8px 28px 4px"><div style="background:#eefaf3;border:1px solid #cdeed9;border-radius:16px;padding:20px 10px;text-align:center">' +
+      '<span style="color:#07a050;font-size:38px;font-weight:800;letter-spacing:10px;font-family:ui-monospace,Menlo,Consolas,monospace">' + code + '</span></div></td></tr>' +
+      '<tr><td style="padding:14px 28px 4px;text-align:center;color:#888888;font-size:13px;line-height:1.8">验证码 <b style="color:#07a050">15 分钟</b>内有效，请勿告诉任何人</td></tr>' +
+      '<tr><td style="padding:18px 28px 26px"><div style="border-top:1px solid #f0f0f0;padding-top:16px;text-align:center;color:#b2b2b2;font-size:12px;line-height:1.8">' +
+      '如非本人操作，请忽略本邮件，你的账号不会受到影响<br>飞聊 · <a href="https://lh8.cc.cd" style="color:#07a050;text-decoration:none">lh8.cc.cd</a></div></td></tr>' +
+      '</table><div style="margin-top:16px;color:#c4cbc6;font-size:11.5px">本邮件由系统自动发送，请勿直接回复</div>' +
+      '</td></tr></table></body></html>';
     const payload = JSON.stringify({ from: process.env.MAIL_FROM || '飞聊 <onboarding@resend.dev>',
-      to: [email], subject: '飞聊验证码', text: '你的飞聊验证码是 ' + code + '，15分钟内有效。如非本人操作请忽略。' });
+      to: [email], subject: '飞聊验证码', html: mailHtml,
+      text: '你的飞聊验证码是 ' + code + '，15分钟内有效。如非本人操作请忽略。' });
     const mreq = https.request({ hostname: 'api.resend.com', path: '/emails', method: 'POST',
       headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(payload) } }, mres => {
