@@ -2255,7 +2255,7 @@ function requireAuth(req, res) { const acc = authUser(req);
   if (db.settings.maintenance === true) { json(res, 503, { error: '站点维护中，请稍后再来', maintenance: true }); return null; }
   return acc; }
 function classifyId(raw) { const v = String(raw || '').trim();
-  if (v.includes('@')) return /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(v) ? { kind: 'email', value: v.toLowerCase() } : null;
+  if (v.includes('@')) return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) ? { kind: 'email', value: v.toLowerCase() } : null;
   const digits = v.replace(/[\\s-]/g, '');
   if (/^\\+?\\d{7,15}$/.test(digits)) { let v = digits.replace(/^\\+/, ''); if (v.length === 13 && v.startsWith('86')) v = v.slice(2); return { kind: 'phone', value: v }; }
   if (/^[a-zA-Z0-9_]{3,20}$/.test(v)) return { kind: 'username', value: v.toLowerCase() };
@@ -2514,7 +2514,7 @@ http.createServer((req, res) => {
     if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
     if (db.settings.emailCode === false) return json(res, 403, { error: '邮箱验证码已关闭，请用密码登录注册' });
     const email = String(d.email || d.identifier || '').trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)) return json(res, 400, { error: '邮箱格式不对' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json(res, 400, { error: '邮箱格式不对' });
     if (!rateLimit('emailcode|' + ipOf(req), 15, 10 * 60 * 1000))
       return json(res, 429, { error: '请求太频繁了，稍后再试' });
     if (!verifyCaptcha(d)) return json(res, 400, { error: '请先完成图片滑块验证' });
@@ -2621,7 +2621,7 @@ http.createServer((req, res) => {
     if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
     if (db.settings.emailCode === false) return json(res, 403, { error: '邮箱验证码已关闭，请用密码登录' });
     const email = String(d.username || d.identifier || d.email || '').trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email))
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))
       return json(res, 400, { error: '验证码登录仅支持邮箱，请填邮箱或用密码登录' });
     const acc = Object.values(db.accounts).find(a => a.email === email) || null;
     const v = verifyEmailCode(email, d.code);
