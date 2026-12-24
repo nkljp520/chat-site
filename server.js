@@ -1902,6 +1902,10 @@ http.createServer((req, res) => {
   if (url === '/' || url === '/index.html') { return sendHtml(req, res, HTML); }
   if (url === '/privacy' || url === '/privacy.html') { return sendHtml(req, res, PRIVACY_HTML); }
   if (url === '/terms' || url === '/terms.html') { return sendHtml(req, res, TERMS_HTML); }
+  if (url === '/.well-known/assetlinks.json') { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
+    return res.end(JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'],
+      target: { namespace: 'android_app', package_name: 'cd.cc.lh8.feiliao',
+        sha256_cert_fingerprints: ['D6:2E:58:C4:5D:97:40:82:F5:C2:B0:89:CC:00:C8:82:CB:52:31:25:13:95:21:0B:18:00:C5:F1:91:5A:3E:A7'] } }])); }
   if (url === '/manifest.json') { res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
     return res.end(JSON.stringify({ name: '飞聊', short_name: '飞聊', description: '飞聊聊天',
       start_url: '/', scope: '/', display: 'standalone', orientation: 'portrait',
