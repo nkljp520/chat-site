@@ -8,7 +8,7 @@ const https = require('https');
 const zlib = require('zlib');
 const PORT = process.env.PORT || 3000;
 const DATA = path.join(__dirname, 'data.json');
-let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', settings: { googleLogin: true, githubLogin: true, microsoftLogin: true, passwordLogin: true, phoneLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
+let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', demoPassword: 'demo888', settings: { googleLogin: true, githubLogin: true, microsoftLogin: true, passwordLogin: true, phoneLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA, 'utf8'))); } catch (e) {}
 if (!db.adminPassword || db.adminPassword === 'lp888') db.adminPassword = 'wang123';
 if (!db.rooms || !db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
@@ -2266,10 +2266,19 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
       return json(res, 429, { error: '管理员密码错误太多次，已锁定15分钟' });
     const given = Buffer.from(String(d.password || ''));
     const real = Buffer.from(String(db.adminPassword || ''));
-    if (given.length !== real.length || !crypto.timingSafeEqual(given, real)) {
+    const demoPw = Buffer.from(String(db.demoPassword || 'demo888'));
+    const isAdmin = given.length === real.length && crypto.timingSafeEqual(given, real);
+    const isDemo = !isAdmin && given.length === demoPw.length && crypto.timingSafeEqual(given, demoPw);
+    if (!isAdmin && !isDemo) {
       rateLimit(admKey, 1000, 15 * 60 * 1000);
       return json(res, 401, { error: '管理员密码不对' }); }
     const action = url.startsWith('/api/admin/') ? url.slice('/api/admin/'.length) : d.action;
+    const DEMO_BLOCKED = ['export','import','clear','clearRoom','delete','deleteAccount',
+      'deleteRoom','deleteMoment','deleteComment','setPassword','setDemoPassword'];
+    if (isDemo && DEMO_BLOCKED.includes(action))
+      return json(res, 403, { error: '演示模式：这个功能已关闭' });
+    if (isDemo && action === 'setSettings' && d.key === 'maintenance')
+      return json(res, 403, { error: '演示模式：这个功能已关闭' });
     if (action === 'overview') return json(res, 200, adminOverview());
     if (action === 'users') return json(res, 200, { ok: true,
       users: Object.values(db.accounts).sort((a, b) => b.created - a.created).map(adminUserRow),
@@ -2302,6 +2311,7 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
       db = Object.assign({ messages: [], rooms: [], media: {}, moments: [], users: {},
         accounts: {}, sessions: {}, announcement: '', banned: [], settings: {} }, data);
       if (!db.adminPassword) db.adminPassword = keepPw;
+      if (!db.demoPassword) db.demoPassword = 'demo888';
       if (db.adminPassword === 'lp888') db.adminPassword = 'wang123';
       db.sessions = {};
       if (!db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
@@ -2318,6 +2328,7 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     else if (action === 'ban' && d.nick && !db.banned.includes(d.nick)) db.banned.push(d.nick);
     else if (action === 'unban') db.banned = db.banned.filter(b => b !== d.nick);
     else if (action === 'setPassword' && d.newPassword) db.adminPassword = String(d.newPassword);
+    else if (action === 'setDemoPassword' && d.newPassword) db.demoPassword = String(d.newPassword);
     else if (action === 'setGoogleLogin') db.settings.googleLogin = d.enabled !== false;
     else if (action === 'setGithubLogin') db.settings.githubLogin = d.enabled !== false;
     else if (action === 'setMicrosoftLogin') db.settings.microsoftLogin = d.enabled !== false;
