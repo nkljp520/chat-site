@@ -31,6 +31,7 @@ const presence = {}; // nick -> ts
 const googleStates = {};
 const oauthStates = { github: {} };
 const emailCodes = {}; // email -> {hash, exp, attempts, lastSent}
+const qrLogins = {}; // id -> {exp, token} 电脑端二维码登录，内存，5分钟过期
 // 返回 ok / format / none（未获取或已失效）/ expired（已过期）/ wrong（输错）/ toomany（错太多次）
 function verifyEmailCode(email, code) {
   if (!/^\d{6}$/.test(String(code || '').trim())) return 'format';
@@ -819,7 +820,60 @@ body.bigfont .bub{font-size:18px}body.bigfont .convname{font-size:18px}body.bigf
 #authBox .auth-tabs{order:15}
 #authBox .auth-policy{order:16}
 #authRegionRow .wx-val{margin-left:auto;color:var(--text);font-size:16px}
-</style></head><body>
+
+/* ===== 电脑端（min-width:900px 且非APP）：左栏导航+中间列表+右侧内容 ===== */
+#railAvatar{display:none}
+#desktopEmpty{display:none}
+#qrLoginPanel{display:none}
+@media (min-width:900px){
+html.desktop body{padding-left:68px}
+html.desktop header{margin:0}
+html.desktop #tabbar{position:fixed;left:0;top:0;bottom:0;width:68px;z-index:30;flex-direction:column;
+align-items:center;justify-content:flex-start;gap:6px;padding:18px 0;background:#2e2e2e;border-top:0;border-right:1px solid #1f1f1f}
+html.desktop #railAvatar{display:block;margin-bottom:22px;cursor:pointer}
+html.desktop #railAvatar .av{width:42px;height:42px;border-radius:6px;font-size:20px}
+html.desktop .tab{flex:none;width:52px;padding:9px 0 7px;color:#b8b8b8;font-size:10.5px;border-radius:8px}
+html.desktop .tab .ti svg{width:26px;height:26px}
+html.desktop .tab:hover{background:rgba(255,255,255,.08)}
+html.desktop .tab.active{color:#07c160;background:rgba(7,193,96,.14)}
+html.desktop .tab .badge{top:2px;right:6px}
+html.desktop main{position:relative}
+html.desktop .page{position:absolute;inset:0;padding:8px 0 20px}
+html.desktop .page.active{display:block}
+html.desktop #view-messages.active,html.desktop #view-contacts.active{right:auto;width:340px;
+border-right:1px solid var(--border);background:var(--surface)}
+html.desktop #view-chat{left:340px;padding:0}
+html.desktop #view-chat.active{display:flex;flex-direction:column}
+html.desktop #desktopEmpty{position:absolute;left:340px;right:0;top:0;bottom:0;display:none;
+align-items:center;justify-content:center;color:var(--muted);font-size:15px;background:var(--bg)}
+html.desktop body[data-view="messages"] #desktopEmpty,html.desktop body[data-view="contacts"] #desktopEmpty{display:flex}
+html.desktop body.chat-open #desktopEmpty{display:none!important}
+html.desktop #msgs{padding-left:36px;padding-right:36px}
+html.desktop footer .emo,html.desktop footer .bar{max-width:none;margin:0}
+html.desktop .bub{max-width:56%}
+html.desktop .bub img,html.desktop .bub video{max-width:340px}
+html.desktop #view-discover.active,html.desktop #view-me.active,html.desktop #view-moments.active,
+html.desktop #view-groups.active,html.desktop #view-sub.active{padding-left:0;padding-right:0}
+html.desktop .wx-group,html.desktop .me-top,html.desktop .groupcard,html.desktop .moment,
+html.desktop .mecard,html.desktop .menu{max-width:760px}
+html.desktop #authBox{align-items:center;justify-content:center;gap:0;padding:24px}
+html.desktop #authBox .card{max-width:400px;margin:0;padding:44px 40px 36px;border-radius:12px 0 0 12px;
+box-shadow:0 18px 50px rgba(0,0,0,.14);border:1px solid #e5e5e5;border-right:0;min-height:560px}
+html.desktop #qrLoginPanel{display:flex;flex-direction:column;align-items:center;justify-content:center;
+width:320px;min-height:560px;background:#f7f7f7;border:1px solid #e5e5e5;border-radius:0 12px 12px 0;
+padding:40px 30px;text-align:center;color:#191919}
+#qrLoginPanel h3{font-size:19px;margin:0 0 8px;font-weight:600}
+#qrLoginPanel .qr-sub{color:#888;font-size:13.5px;line-height:1.7;margin:0 0 22px}
+#qrLoginImg{width:220px;height:220px;background:#fff;padding:10px;border:1px solid #e5e5e5;border-radius:8px}
+#qrLoginMsg{color:#888;font-size:13px;margin-top:18px;line-height:1.7;min-height:22px}
+#qrLoginPanel button{margin-top:8px;background:#fff;color:#07c160;border:1px solid #07c160;
+border-radius:6px;padding:8px 22px;font-size:14px;box-shadow:none}
+}
+@media (min-width:900px) and (prefers-color-scheme:dark){
+html.desktop #qrLoginPanel{background:#1e1e1e;border-color:#333;color:#eee}
+html.desktop #authBox .card{border-color:#333}
+#qrLoginImg{border-color:#333}}
+</style><script>if(!/FeiliaoApp/.test(navigator.userAgent))document.documentElement.classList.add('desktop');</script></head><body>
 
 <header><div class="hrow">
 <button class="ghost" id="backBtn" onclick="navBack()">‹ 返回</button>
@@ -895,6 +949,7 @@ body.bigfont .bub{font-size:18px}body.bigfont .convname{font-size:18px}body.bigf
 </div>
 <div class="wx-group">
 <div class="wx-row" onclick="checkUpdate()"><span class="wx-ico" style="background:#576b95"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><path d="M20 12a8 8 0 10-2.3 5.6M20 12V6m0 6h-6"/></svg></span><span class="wx-label">检查更新</span><span class="wx-arrow">›</span></div>
+<div class="wx-row" onclick="logout()"><span class="wx-ico" style="background:#fa5151"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="wx-label">退出登录</span><span class="wx-arrow">›</span></div>
 <div class="wx-row" onclick="openSettings()"><span class="wx-ico" style="background:#07c160"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></span><span class="wx-label">设置</span><span class="wx-arrow">›</span></div>
 </div>
 </section>
@@ -913,8 +968,9 @@ body.bigfont .bub{font-size:18px}body.bigfont .convname{font-size:18px}body.bigf
 <input type="text" id="inp" placeholder="说点什么…" maxlength="500"><button id="sendBtn" onclick="send()">发送</button></div>
 <div class="hint" id="recHint"></div></footer>
 </section>
+<div id="desktopEmpty">选择一个会话开始聊天</div>
 </main>
-<nav id="tabbar"><button class="tab active" id="tab-messages" onclick="switchTab('messages')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 01-8 8H4l2-3a8 8 0 1115-5z"/><circle cx="8.5" cy="12" r=".7" fill="currentColor"/><circle cx="12.5" cy="12" r=".7" fill="currentColor"/><circle cx="16.5" cy="12" r=".7" fill="currentColor"/></svg></span>微信<span class="badge" id="tabBadge" style="display:none"></span></button><button class="tab" id="tab-contacts" onclick="switchTab('contacts')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>通讯录</button><button class="tab" id="tab-discover" onclick="switchTab('discover')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span>发现</button><button class="tab" id="tab-me" onclick="switchTab('me')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5c1.3-3.6 3.9-5.4 7-5.4s5.7 1.8 7 5.4"/></svg></span>我</button></nav>
+<nav id="tabbar"><div id="railAvatar" onclick="switchTab('me')"></div><button class="tab active" id="tab-messages" onclick="switchTab('messages')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 01-8 8H4l2-3a8 8 0 1115-5z"/><circle cx="8.5" cy="12" r=".7" fill="currentColor"/><circle cx="12.5" cy="12" r=".7" fill="currentColor"/><circle cx="16.5" cy="12" r=".7" fill="currentColor"/></svg></span>微信<span class="badge" id="tabBadge" style="display:none"></span></button><button class="tab" id="tab-contacts" onclick="switchTab('contacts')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>通讯录</button><button class="tab" id="tab-discover" onclick="switchTab('discover')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span>发现</button><button class="tab" id="tab-me" onclick="switchTab('me')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5c1.3-3.6 3.9-5.4 7-5.4s5.7 1.8 7 5.4"/></svg></span>我</button></nav>
 
 <div id="scanBox"><video id="scanVideo" playsinline muted></video>
 <div class="scan-frame"></div>
@@ -946,7 +1002,11 @@ body.bigfont .bub{font-size:18px}body.bigfont .convname{font-size:18px}body.bigf
 <p class="auth-note" id="authNote">密码登录：邮箱/手机号/用户名+密码。也可以切换验证码登录（仅邮箱）。没账号？点上面「注册」。</p>
 <label class="auth-agree" id="authAgree"><input type="checkbox" id="agreeCheck"><span>注册即表示同意<a href="/terms" target="_blank">《服务条款》</a>和<a href="/privacy" target="_blank">《隐私政策》</a></span></label>
 <p class="auth-policy"><a href="/privacy" target="_blank">隐私政策</a> · <a href="/terms" target="_blank">服务条款</a> · <a href="#" onclick="openAdmin();return false">管理员入口</a></p>
-</div></div>
+</div><div id="qrLoginPanel"><h3>扫码登录</h3>
+<p class="qr-sub">使用飞聊APP扫一扫登录<br>打开APP → 发现 → 扫一扫</p>
+<img id="qrLoginImg" alt="登录二维码">
+<div id="qrLoginMsg">二维码生成中…</div>
+<button onclick="startQrLogin(true)">刷新二维码</button></div></div>
 
 <div class="modal" id="sliderBox"><div class="card"><h3>安全验证</h3>
 <p class="hint">拖动下方滑块，把拼图块对齐图片中的缺口</p>
@@ -1014,7 +1074,46 @@ let pinned={};try{pinned=JSON.parse(localStorage.getItem('pinned')||'{}')}catch(
 let muted={};try{muted=JSON.parse(localStorage.getItem('muted')||'{}')}catch(e){}
 let favorites=[];try{favorites=JSON.parse(localStorage.getItem('favorites')||'[]')}catch(e){}
 let readTs={};try{readTs=JSON.parse(localStorage.getItem('readTs')||'{}')}catch(e){}
-applyBg();initAuth();loadAuthConfig();
+
+// ===== 电脑端区分 + 二维码登录 =====
+const IS_APP=/FeiliaoApp/.test(navigator.userAgent);
+function isDesktop(){return !IS_APP&&window.matchMedia('(min-width:900px)').matches}
+let pendingQrLogin=(new URLSearchParams(location.search).get('qrlogin')||'').trim();
+let qrLoginId='',qrLoginTimer=null,qrConfirming=false;
+async function startQrLogin(force){
+const panel=document.getElementById('qrLoginPanel');
+if(!panel||!isDesktop()||token||authTab!=='login'){stopQrLogin();return}
+if(qrLoginTimer&&!force)return;
+stopQrLogin();
+const msg=document.getElementById('qrLoginMsg');msg.textContent='二维码生成中…';
+try{const r=await fetch('/api/qr-login/create',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+const d=await r.json();if(!d.id)throw 0;
+qrLoginId=d.id;
+const link='https://lh8.cc.cd/?qrlogin='+qrLoginId;
+document.getElementById('qrLoginImg').src='https://api.qrserver.com/v1/create-qr-code/?size=220x220&data='+encodeURIComponent(link);
+msg.textContent='二维码5分钟内有效，过期自动刷新';
+qrLoginTimer=setInterval(pollQrLogin,2000)}catch(e){msg.textContent='二维码生成失败，点下面刷新重试'}}
+async function pollQrLogin(){if(!qrLoginId)return;
+try{const r=await fetch('/api/qr-login/status?id='+encodeURIComponent(qrLoginId));
+const d=await r.json();
+if(d.status==='confirmed'&&d.token){stopQrLogin();
+token=d.token;localStorage.setItem('feiliaoToken',token);initAuth()}
+else if(d.status==='expired'){stopQrLogin();startQrLogin(true)}}catch(e){}}
+function stopQrLogin(){if(qrLoginTimer){clearInterval(qrLoginTimer);qrLoginTimer=null}qrLoginId=''}
+async function maybeConfirmQrLogin(){
+if(!pendingQrLogin||!token||qrConfirming)return;
+const id=pendingQrLogin;pendingQrLogin='';qrConfirming=true;
+history.replaceState(null,'','/');
+if(confirm('确认在电脑端登录飞聊？\\n\\n确认后电脑端将以你的账号登录。')){
+try{const r=await fetch('/api/qr-login/confirm',{method:'POST',
+headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+body:JSON.stringify({id})});
+const d=await r.json().catch(()=>({}));
+alert(r.ok?'已确认，电脑端正在登录':'确认失败：'+(d.error||'请重新扫码'))}
+catch(e){alert('网络连接失败，请重新扫码')}}
+qrConfirming=false}
+window.addEventListener('resize',()=>{if(isDesktop())startQrLogin();else stopQrLogin()});
+applyBg();initAuth();loadAuthConfig();startQrLogin();
 window.addEventListener('hashchange',()=>{if(/token=[a-f0-9]+/.test(location.hash))initAuth()});
 const COLORS=['#07c160','#fa9d3b','#10aeff','#f26d6d','#9b7ede','#e0a100'];
 const color=n=>COLORS[[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%COLORS.length];
@@ -1086,7 +1185,10 @@ if(drag.ratio<0.04){setSliderPos(0);return}
 verifySliderDrag(drag.ratio,drag.pts)}
 handle.addEventListener('pointerup',endDrag);
 handle.addEventListener('pointercancel',endDrag)})();
-function loginMode(m){loginMethod=m;syncAuthCodeRow()}
+function loginMode(m){loginMethod=m;syncAuthCodeRow();
+const qp=document.getElementById('qrLoginPanel');
+if(qp)qp.style.display=(m==='register')?'none':'';
+if(m==='login')startQrLogin();else stopQrLogin()}
 function syncAuthCodeRow(){const codeOff=siteCfg.emailCode===false;
 const passOff=siteCfg.passwordLogin===false;
 const phoneOff=siteCfg.phoneLogin===false;
@@ -1127,7 +1229,7 @@ document.getElementById('authAgree').style.display=m==='register'?'flex':'none';
 syncAuthCodeRow()}
 function setUser(u){username=u.username;nick=u.nick;avatar=u.avatar||'';
 localStorage.setItem('nick',nick);localStorage.setItem('avatar',avatar);
-closeModal('authBox');renderMe();renderHeaderSub();load();reportLocation()}
+closeModal('authBox');stopQrLogin();renderMe();renderHeaderSub();load();reportLocation();maybeConfirmQrLogin()}
 async function submitAuth(){if(authTab==='register'&&!document.getElementById('agreeCheck').checked)return alert('请先阅读并同意《服务条款》和《隐私政策》');
 const u=document.getElementById('authUser').value.trim().toLowerCase();
 const pw=document.getElementById('authPass').value;
@@ -1201,7 +1303,7 @@ if(!r.ok)throw 0;const d=await r.json();setUser(d.user)}
 catch(e){token='';localStorage.removeItem('feiliaoToken');openModal('authBox');renderHeaderSub()}}
 async function logout(){if(!confirm('退出登录？'))return;
 try{await fetch('/api/logout',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'})}catch(e){}
-token='';nick='';username='';localStorage.removeItem('feiliaoToken');openModal('authBox')}
+token='';nick='';username='';localStorage.removeItem('feiliaoToken');openModal('authBox');startQrLogin(true)}
 document.getElementById('authPass').addEventListener('keydown',e=>{if(e.key==='Enter')submitAuth()});
 '😀 😂 👍 ❤️ 🎉 😎 🤔 👏'.split(' ').forEach(e=>{const s=document.createElement('span');s.textContent=e;
 s.onclick=()=>{const i=document.getElementById('inp');i.value+=e;i.focus()};document.getElementById('emo').appendChild(s)});
@@ -1232,10 +1334,17 @@ return (d.getMonth()+1)+'月'+d.getDate()+'日'}
 function unreadOf(c){const since=readTs[c.room.id]||0;
 return (c.times||[]).filter(t=>t[0]>since&&t[1]!==nick).length}
 function markRead(id){readTs[id]=Date.now();localStorage.setItem('readTs',JSON.stringify(readTs))}
-function openChat(id){room=id;localStorage.setItem('room',room);view='chat';lastMsgSig='';markRead(id);
-showPage('chat');
+function openChat(id){room=id;localStorage.setItem('room',room);lastMsgSig='';markRead(id);
+window._chatOpened=true;
+if(isDesktop()){const listTab=(view==='contacts')?'contacts':'messages';view=listTab;
+showPage(listTab);
+document.getElementById('view-chat').classList.add('active');
+document.body.classList.add('chat-open');
+document.getElementById('tabbar').style.display='flex';
+document.getElementById('backBtn').style.display='none'}
+else{view='chat';showPage('chat');
 document.getElementById('tabbar').style.display='none';
-document.getElementById('backBtn').style.display='block';
+document.getElementById('backBtn').style.display='block'}
 document.getElementById('phoneBtn').style.display='block';
 document.getElementById('logoBox').style.display='none';
 const cur=rooms.find(x=>x.id===room);
@@ -1246,15 +1355,15 @@ el.textContent=view==='chat'?('在线 '+onlineList.length+' 人'):(nick?('你好
 function renderAll(){renderConvs();renderGroups();renderContacts();renderMe()}
 function renderConvs(){const box=document.getElementById('convList');if(!box)return;
 let total=0;
-const sorted=conversations.slice().sort((a,b)=>((pinned[b.room.id]?1:0)-(pinned[a.room.id]?1:0))||((b.last?b.last.ts:0)-(a.last?a.last.ts:0)));
+const sorted=conversations.slice().sort((a,b)=>((b.room.type==='ft'?1:0)-(a.room.type==='ft'?1:0))||((pinned[b.room.id]?1:0)-(pinned[a.room.id]?1:0))||((b.last?b.last.ts:0)-(a.last?a.last.ts:0)));
 box.innerHTML=sorted.length?sorted.map(c=>{const u=muted[c.room.id]?0:unreadOf(c);total+=u;const l=c.last;
 const isDm=c.room.type==='dm';const title=roomTitle(c.room);
 const contact=isDm?contacts.find(x=>x.nick===title):null;
-const av=contact?avHtml(contact):'<div class="av" style="background:'+color(title)+'">👥</div>';
+const av=c.room.type==='ft'?'<div class="av" style="background:#07c160">📁</div>':contact?avHtml(contact):'<div class="av" style="background:'+color(title)+'">👥</div>';
 return '<div class="conv" onclick="openChat(\\''+c.room.id+'\\')" oncontextmenu="convMenu(event,\\''+c.room.id+'\\')">'+av+
 '<div class="convmain"><div class="convtop"><span class="convname">'+(pinned[c.room.id]?'<span class="pinmark">📌</span> ':'')+esc(title)+(muted[c.room.id]?' 🔕':'')+'</span>'+
 (l?'<span class="convtime">'+fmtTime(l.ts)+'</span>':'')+'</div>'+
-'<div class="convlast">'+esc(summaryOf(l))+'</div></div>'+
+'<div class="convlast">'+esc(l?summaryOf(l):(c.room.type==='ft'?'可发送文件到电脑和手机':'还没有消息，点进来打个招呼吧'))+'</div></div>'+
 (u?'<span class="badge">'+(u>99?'99+':u)+'</span>':'')+'</div>'}).join('')
 :'<div class="empty">还没有会话<br>去「群聊」建一个群吧</div>';
 const tb=document.getElementById('tabBadge');
@@ -1281,7 +1390,7 @@ box.innerHTML=list.length?h:'<div class="empty">还没有其他用户<br>把网�
 async function openDm(other){const d=await post('/api/rooms',{dm:other,nick});
 if(d.room){await load();openChat(d.room.id)}}
 function renderGroups(){const box=document.getElementById('groupList');if(!box)return;
-box.innerHTML=rooms.filter(r=>r.type!=='dm').map(r=>{const c=conversations.find(x=>x.room.id===r.id);const u=c?unreadOf(c):0;
+box.innerHTML=rooms.filter(r=>r.type!=='dm'&&r.type!=='ft').map(r=>{const c=conversations.find(x=>x.room.id===r.id);const u=c?unreadOf(c):0;
 return '<div class="conv" onclick="openChat(\\''+r.id+'\\')"><div class="av" style="background:'+color(r.name)+'">👥</div>'+
 '<div class="convmain"><div class="convname">'+esc(r.name)+'</div>'+
 '<div class="convlast">'+(c&&c.count?('共 '+c.count+' 条消息'):'还没有消息')+'</div></div>'+
@@ -1289,6 +1398,7 @@ return '<div class="conv" onclick="openChat(\\''+r.id+'\\')"><div class="av" sty
 function renderMe(){const n=document.getElementById('meNick');if(!n)return;
 n.textContent=nick||'—';
 document.getElementById('meAvatar').innerHTML=avHtml({nick:nick||'?',avatar:avatar});
+const ra=document.getElementById('railAvatar');if(ra)ra.innerHTML=avHtml({nick:nick||'?',avatar:avatar});
 document.getElementById('meSub').textContent='飞聊号：'+(username||'—');
 const st=localStorage.getItem('feiliaoStatus')||'';
 document.getElementById('meStatus').textContent=st?('＋ '+st):'＋ 状态';
@@ -1313,7 +1423,7 @@ el.addEventListener('touchend',()=>clearTimeout(timer));
 el.addEventListener('touchmove',()=>clearTimeout(timer))})}
 async function load(){if(!nick||!token)return;
 try{const r=await fetch('/api/state?room='+encodeURIComponent(room),{headers:{Authorization:'Bearer '+token}});
-if(r.status===401){token='';localStorage.removeItem('feiliaoToken');openModal('authBox');return}
+if(r.status===401){const had=!!token;token='';localStorage.removeItem('feiliaoToken');openModal('authBox');startQrLogin(true);if(had)alert('登录已失效：可能已在手机端锁定网页端或退出该设备，请重新登录');return}
 if(r.status===503){loadAuthConfig();return}
 const d=await r.json();
 rooms=d.rooms||rooms;conversations=d.conversations||[];contacts=d.contacts||[];onlineList=d.online||[];announcement=d.announcement||'';
@@ -1743,7 +1853,12 @@ load();setInterval(()=>{if(!document.hidden)load()},4000);
 // ===== 微信完整界面 =====
 let navStack=[];
 const ALL_PAGES=['messages','contacts','discover','me','groups','moments','sub','chat'];
-function showPage(name){ALL_PAGES.forEach(x=>{const el=document.getElementById('view-'+x);if(el)el.classList.toggle('active',x===name)})}
+function showPage(name){ALL_PAGES.forEach(x=>{const el=document.getElementById('view-'+x);if(el)el.classList.toggle('active',x===name)});
+document.body.dataset.view=name;
+if(isDesktop()&&(name==='messages'||name==='contacts')&&window._chatOpened){
+document.getElementById('view-chat').classList.add('active');
+document.body.classList.add('chat-open')}
+else if(name!=='chat')document.body.classList.remove('chat-open')}
 function setHeader(title,sub){document.getElementById('headerTitle').textContent=title;
 document.getElementById('backBtn').style.display=sub?'block':'none';
 document.getElementById('phoneBtn').style.display='none';
@@ -1754,10 +1869,10 @@ document.getElementById('tabbar').style.display='flex';
 setHeader({messages:'飞聊',contacts:'通讯录',discover:'发现',me:''}[t]||'飞聊',false);
 renderHeaderSub();renderAll()}
 function openPage(name,title,parent){navStack.push({name:name,title:title,parent:parent||view,render:null});
-view=name;showPage(name);document.getElementById('tabbar').style.display='none';setHeader(title,true);renderHeaderSub();
+view=name;showPage(name);document.getElementById('tabbar').style.display=isDesktop()?'flex':'none';setHeader(title,true);renderHeaderSub();
 if(name==='moments')loadMoments();if(name==='groups')renderGroups()}
 function openSubPage(title,renderFn,parent){navStack.push({name:'sub',title:title,parent:parent||view,render:renderFn});
-view='sub';showPage('sub');document.getElementById('tabbar').style.display='none';setHeader(title,true);renderHeaderSub();
+view='sub';showPage('sub');document.getElementById('tabbar').style.display=isDesktop()?'flex':'none';setHeader(title,true);renderHeaderSub();
 document.getElementById('subBody').innerHTML='';renderFn(document.getElementById('subBody'))}
 function navBack(){if(view==='chat'){backToList();return}
 const cur=navStack.pop();if(!cur){switchTab('messages');return}
@@ -1824,6 +1939,10 @@ if(scanStream){scanStream.getTracks().forEach(t=>t.stop());scanStream=null}
 const v=document.getElementById('scanVideo');if(v)v.srcObject=null;
 document.getElementById('scanBox').style.display='none'}
 function handleScanResult(text){closeScan();text=String(text||'').trim();if(!text)return;
+const qm=text.match(/[?&]qrlogin=([a-f0-9]{32})/i);
+if(qm){pendingQrLogin=qm[1];
+if(token)maybeConfirmQrLogin();
+else{openModal('authBox');alert('请先登录，登录后会自动确认电脑端登录')}return}
 if(/^https?:\\/\\//i.test(text)){if(confirm('扫到链接：\\n'+text+'\\n\\n打开这个链接？'))location.href=text}
 else alert('扫到内容：\\n'+text)}
 async function scanFromFile(inp){const f=inp.files[0];inp.value='';if(!f)return;
@@ -1907,6 +2026,37 @@ document.body.classList.toggle('bigfont',localStorage.getItem('bigFont')==='1')}
 function setThemeMode(){const cur=localStorage.getItem('themeMode')||'follow';
 const next=cur==='follow'?'dark':cur==='dark'?'light':'follow';
 localStorage.setItem('themeMode',next);applySettings();openSettingsRefresh()}
+
+// 登录设备管理 / 锁定网页端
+async function openDevices(){openSubPage('登录设备管理',async box=>{
+box.innerHTML='<div class="sub-empty">加载中…</div>';
+try{const r=await fetch('/api/sessions',{headers:{Authorization:'Bearer '+token}});
+const d=await r.json();if(!r.ok)throw 0;
+const names={app:'📱 手机APP',web:'💻 网页端',unknown:'❓ 未知设备'};
+let h='<div class="wx-group" style="margin-top:8px">';
+(d.sessions||[]).forEach(s=>{
+h+='<div class="wx-row" style="align-items:flex-start"><span class="wx-label" style="line-height:1.6">'
++(names[s.device]||names.unknown)+(s.current?' <span style="color:#07c160;font-size:12px">当前设备</span>':'')
++'<br><span style="color:var(--muted);font-size:12.5px">'
++esc(s.ua||'')+(s.ip?' · IP '+esc(s.ip):'')+'<br>登录时间：'
++(s.ts?new Date(s.ts).toLocaleString('zh-CN'):'未知')+'</span></span>'
++(s.current?'':'<button class="adm-btn danger" style="flex:none" onclick="kickDevice(\\''+s.id+'\\')">退出该设备</button>')
++'</div>'});
+h+='</div><div style="padding:18px 16px"><button style="width:100%;padding:14px;background:#fa5151" onclick="lockWeb()">锁定网页端（踢掉所有网页登录）</button>'
++'<p class="hint" style="text-align:center;margin-top:12px;line-height:1.7">锁定后，电脑/浏览器上的飞聊会立即退出，<br>需要重新扫码或输密码登录。</p></div>';
+box.innerHTML=h}catch(e){box.innerHTML='<div class="sub-empty">加载失败，请重试</div>'}})}
+async function lockWeb(){if(!confirm('锁定网页端？\\n\\n所有网页端登录会被踢掉，需要重新登录。'))return;
+try{const r=await fetch('/api/sessions/lock-web',{method:'POST',
+headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}'});
+const d=await r.json().catch(()=>({}));
+alert(r.ok?('已锁定网页端，踢掉了 '+(d.kicked||0)+' 个网页登录'):'锁定失败，请重试');
+if(r.ok)openDevices()}catch(e){alert('网络连接失败')}}
+async function kickDevice(id){if(!confirm('退出该设备？'))return;
+try{const r=await fetch('/api/sessions/kick',{method:'POST',
+headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+body:JSON.stringify({id})});
+if(r.ok){alert('已退出该设备');openDevices()}else alert('操作失败，设备可能已退出')}
+catch(e){alert('网络连接失败')}}
 function openSettings(){openSubPage('设置',renderSettings)}
 function openSettingsRefresh(){renderSettings(document.getElementById('subBody'))}
 function renderSettings(box){const theme=localStorage.getItem('themeMode')||'follow';
@@ -1915,6 +2065,7 @@ box.innerHTML=
 '<div class="wx-group" style="margin-top:8px">'
 +wxRow(ICO.person,'#07c160','账号与安全',"openProfile()",esc(username||''))
 +wxRow(ICO.qr,'#576b95','我的二维码',"openMyQr()")
++wxRow(ICO.admin,'#576b95','登录设备管理',"openDevices()")
 +'</div>'
 +'<div class="wx-group">'
 +'<div class="wx-row"><span class="wx-label">新消息通知</span>'+wxToggle('notifyMsg',true)+'</div>'
@@ -2085,8 +2236,13 @@ const MEDIA_LIMIT = { image: 2.8 * 1024 * 1024, video: 11 * 1024 * 1024, audio: 
 
 
 function hashPw(pw, salt) { return crypto.scryptSync(String(pw), salt, 64).toString('hex'); }
-function makeToken(username) { const t = crypto.randomBytes(32).toString('hex');
-  db.sessions[t] = { username, ts: Date.now() }; save(); return t; }
+function makeToken(username, req, device) { const t = crypto.randomBytes(32).toString('hex');
+  const ua = req ? String(req.headers['user-agent'] || '') : '';
+  db.sessions[t] = { username, ts: Date.now(),
+    device: device || (req ? (/FeiliaoApp/.test(ua) ? 'app' : 'web') : 'unknown'),
+    ip: req ? ipOf(req) : '', ua: req ? uaShort(req) : '' };
+  save(); return t; }
+function sessionId(t) { return crypto.createHash('sha256').update(t).digest('hex').slice(0, 16); }
 function authUser(req) { const h = req.headers.authorization || '';
   const t = h.startsWith('Bearer ') ? h.slice(7) : '';
   const sess = t && db.sessions[t]; if (!sess) return null;
@@ -2207,7 +2363,7 @@ function finishOAuthLogin(res, provider, profile, app, req) {
   }
   db.users[acc.nick] = { nick: acc.nick, avatar: acc.avatar || '', lastSeen: Date.now() };
   recordLogin(acc, req);
-  const token = makeToken(acc.username);
+  const token = makeToken(acc.username, req, app ? 'app' : 'web');
   res.writeHead(302, { Location: app ? 'feiliao://auth?token=' + token : '/#token=' + token }); res.end();
 }
 async function oauthCallback(provider, u, res, req) {
@@ -2384,6 +2540,33 @@ http.createServer((req, res) => {
     mreq.on('error', () => { delete emailCodes[email]; json(res, 502, { error: '邮件发送失败，请稍后再试' }); });
     mreq.end(payload);
   });
+  if (url === '/api/qr-login/create' && req.method === 'POST') {
+    if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
+    if (!rateLimit('qrcreate|' + ipOf(req), 30, 10 * 60 * 1000))
+      return json(res, 429, { error: '请求太频繁了，稍后再试' });
+    const now = Date.now();
+    Object.keys(qrLogins).forEach(k => { if (qrLogins[k].exp < now) delete qrLogins[k]; });
+    const id = crypto.randomBytes(16).toString('hex');
+    qrLogins[id] = { exp: now + 5 * 60 * 1000, token: '' };
+    return json(res, 200, { ok: true, id, expiresAt: qrLogins[id].exp }); }
+  if (url === '/api/qr-login/status' && req.method === 'GET') {
+    const id = String(u.searchParams.get('id') || '');
+    const rec = qrLogins[id];
+    if (!rec || Date.now() > rec.exp) { if (rec) delete qrLogins[id];
+      return json(res, 200, { ok: true, status: 'expired' }); }
+    if (rec.token) { const t = rec.token; delete qrLogins[id];
+      return json(res, 200, { ok: true, status: 'confirmed', token: t }); }
+    return json(res, 200, { ok: true, status: 'waiting' }); }
+  if (url === '/api/qr-login/confirm' && req.method === 'POST') return body(req, d => {
+    const acc = requireAuth(req, res); if (!acc) return;
+    const id = String(d.id || '');
+    const rec = qrLogins[id];
+    if (!rec || Date.now() > rec.exp) { if (rec) delete qrLogins[id];
+      return json(res, 400, { error: '二维码已过期，请在电脑上刷新后重新扫码' }); }
+    if (rec.token) return json(res, 400, { error: '这个二维码已经确认过了' });
+    rec.token = makeToken(acc.username, req, 'web');
+    recordLogin(acc, req);
+    json(res, 200, { ok: true }); });
   if (url === '/api/register' && req.method === 'POST') return body(req, d => {
     if (db.settings.maintenance === true) return json(res, 503, { error: '站点维护中，请稍后再来' });
     if (db.settings.register === false) return json(res, 403, { error: '注册已关闭，请联系管理员' });
@@ -2412,7 +2595,7 @@ http.createServer((req, res) => {
     db.accounts[username] = acc;
     db.users[nick] = { nick, avatar: '', lastSeen: Date.now() };
     recordLogin(acc, req);
-    const token = makeToken(username);
+    const token = makeToken(username, req);
     json(res, 200, { ok: true, token, user: publicAccount(acc) });
   });
   if (url === '/api/login' && req.method === 'POST') return body(req, d => {
@@ -2431,7 +2614,7 @@ http.createServer((req, res) => {
       return json(res, 401, { error: '账号或密码不对' }); }
     if (acc.banned) return json(res, 403, { error: '账号已被封禁' });
     recordLogin(acc, req);
-    const token = makeToken(acc.username);
+    const token = makeToken(acc.username, req);
     json(res, 200, { ok: true, token, user: publicAccount(acc) });
   });
   if (url === '/api/login/code' && req.method === 'POST') return body(req, d => {
@@ -2446,7 +2629,7 @@ http.createServer((req, res) => {
     if (!acc) return json(res, 401, { error: '该邮箱还没注册，请先注册' });
     if (acc.banned) return json(res, 403, { error: '账号已被封禁' });
     recordLogin(acc, req);
-    const token = makeToken(acc.username);
+    const token = makeToken(acc.username, req);
     json(res, 200, { ok: true, token, user: publicAccount(acc) });
   });
   if (url === '/auth/github') return oauthStart('github', res, u.searchParams.get('app') === '1');
@@ -2506,7 +2689,7 @@ http.createServer((req, res) => {
               if (!acc.avatar && info.picture) acc.avatar = info.picture; }
             db.users[acc.nick] = { nick: acc.nick, avatar: acc.avatar || '', lastSeen: Date.now() };
             recordLogin(acc, req);
-            const token = makeToken(acc.username);
+            const token = makeToken(acc.username, req, appFlag ? 'app' : 'web');
             res.writeHead(302, { Location: appFlag ? 'feiliao://auth?token=' + token : '/#token=' + token }); res.end();
           });
         }).on('error', () => fail('读取谷歌资料失败'));
@@ -2519,6 +2702,28 @@ http.createServer((req, res) => {
     if (h.startsWith('Bearer ')) delete db.sessions[h.slice(7)];
     save(); json(res, 200, { ok: true });
   });
+  if (url === '/api/sessions' && req.method === 'GET') { const acc = requireAuth(req, res); if (!acc) return;
+    const cur = (req.headers.authorization || '').slice(7);
+    const list = Object.entries(db.sessions)
+      .filter(([t, v]) => v.username === acc.username)
+      .map(([t, v]) => ({ id: sessionId(t), device: v.device || 'unknown',
+        ip: v.ip || '', ua: v.ua || '', ts: v.ts || 0, current: t === cur }))
+      .sort((a, b) => b.ts - a.ts);
+    return json(res, 200, { ok: true, sessions: list }); }
+  if (url === '/api/sessions/lock-web' && req.method === 'POST') return body(req, d => {
+    const acc = requireAuth(req, res); if (!acc) return;
+    const cur = (req.headers.authorization || '').slice(7);
+    let n = 0;
+    Object.entries(db.sessions).forEach(([t, v]) => {
+      if (v.username === acc.username && v.device === 'web' && t !== cur) { delete db.sessions[t]; n++; } });
+    save(); json(res, 200, { ok: true, kicked: n }); });
+  if (url === '/api/sessions/kick' && req.method === 'POST') return body(req, d => {
+    const acc = requireAuth(req, res); if (!acc) return;
+    const id = String(d.id || '');
+    const hit = Object.entries(db.sessions)
+      .find(([t, v]) => v.username === acc.username && sessionId(t) === id);
+    if (!hit) return json(res, 404, { error: '设备不存在或已退出' });
+    delete db.sessions[hit[0]]; save(); json(res, 200, { ok: true }); });
   if (url === '/api/me') { const acc = requireAuth(req, res); if (!acc) return;
     return json(res, 200, { user: publicAccount(acc) }); }
   if (url === '/api/profile' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return;
@@ -2544,6 +2749,9 @@ http.createServer((req, res) => {
   }
   if (url === '/api/state') { const acc = requireAuth(req, res); if (!acc) return;
     const room = u.searchParams.get('room') || 'hall';
+    const ftRoom = { id: 'ft_' + acc.username, name: '文件传输助手', type: 'ft', ts: 0 };
+    if (room.startsWith('ft_') && room !== ftRoom.id)
+      return json(res, 403, { error: '无权访问这个会话' });
     const nick = acc.nick;
 presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', lastSeen: Date.now() };
     const now = Date.now();
@@ -2551,7 +2759,7 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     let sig = [];
     if (nick && signals[nick]) { sig = signals[nick]; signals[nick] = []; }
     const msgs = db.messages.filter(m => (m.room || 'hall') === room).slice(-100).map(publicMsg);
-    const visibleRooms = db.rooms.filter(r => r.type !== 'dm' || (r.members || []).includes(nick));
+    const visibleRooms = [ftRoom].concat(db.rooms.filter(r => r.type !== 'dm' || (r.members || []).includes(nick)));
     const conversations = visibleRooms.map(r => {
       const rm = db.messages.filter(m => (m.room || 'hall') === r.id);
       const last = rm.length ? publicMsg(rm[rm.length - 1]) : null;
@@ -2586,7 +2794,9 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     return body(req, d => {
     const nick = acc.nick;
     const type = ['text', 'image', 'video', 'audio', 'file', 'sticker', 'location', 'redpacket'].includes(d.type) ? d.type : 'text';
-    const room = db.rooms.some(r => r.id === d.room) ? d.room : 'hall';
+    if (String(d.room || '').startsWith('ft_') && d.room !== 'ft_' + acc.username)
+      return json(res, 403, { error: '无权访问这个会话' });
+    const room = (d.room === 'ft_' + acc.username || db.rooms.some(r => r.id === d.room)) ? d.room : 'hall';
     let avatar = acc.avatar || '';
     if (!nick) return json(res, 400, { error: '昵称不能为空' });
     if (db.banned.includes(nick)) return json(res, 403, { error: '你已被管理员封禁' });
