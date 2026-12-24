@@ -763,8 +763,7 @@ gap:2px;padding:6px 0 3px;border-radius:16px;font-size:11.5px;font-weight:600;po
 .tab.active{color:#059669;background:linear-gradient(120deg,rgba(6,182,212,.16),rgba(16,185,129,.2))}
 .tab.active .ti{transform:translateY(-1px) scale(1.12)}
 .tab .badge{position:absolute;top:1px;right:calc(50% - 24px)}
-#backBtn,#phoneBtn{display:none;flex:none}
-#phoneBtn{font-size:19px}
+#backBtn{display:none;flex:none}
 @media (min-width:760px){.page{padding-left:calc(50% - 360px);padding-right:calc(50% - 360px)}
 #tabbar{padding-left:calc(50% - 360px);padding-right:calc(50% - 360px)}}
 
@@ -1285,7 +1284,6 @@ header{padding:0}
 .hicon{display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;background:transparent;border:0;box-shadow:none;color:var(--text);cursor:pointer}
 .hicon:active{background:transparent;filter:none;opacity:.6}
 .hicon svg{width:23px;height:23px}
-#phoneBtn{font-size:19px;width:40px;height:40px;padding:0}
 #plusMenu{display:none;position:absolute;top:54px;right:8px;z-index:60;background:#4c4c4c;border-radius:8px;min-width:168px;padding:4px 0;box-shadow:0 8px 28px rgba(0,0,0,.35)}
 #plusMenu::before{content:'';position:absolute;top:-6px;right:22px;border:6px solid transparent;border-top:0;border-bottom-color:#4c4c4c}
 #plusMenu .pm-row{display:flex;align-items:center;gap:12px;padding:13px 18px;color:#fff;font-size:15px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.14)}
@@ -1490,6 +1488,83 @@ html.liquid #authBox .auth-other-ico{background:var(--liq-strong);border:1px sol
 html.liquid #authBox .auth-github .auth-other-ico{background:linear-gradient(160deg,#3a4149,#24292f);border-color:rgba(255,255,255,.35)}
 html.liquid[data-theme="dark"] #authBox .auth-github .auth-other-ico{background:linear-gradient(160deg,#ffffff,#e8e8e8);border-color:rgba(255,255,255,.6)}
 
+
+/* ===== 聊天页微信式：输入栏/表情/加号面板/气泡/信息页 ===== */
+#dotsBtn{display:none;flex:none;width:40px;height:40px;padding:0;font-size:20px;letter-spacing:2px;background:none;border:0;color:var(--text);box-shadow:none}
+#view-chat footer{padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+#view-chat .bar{display:flex;align-items:center;gap:4px}
+#view-chat .bar .iconbtn{width:38px;height:38px;flex:none;background:none;border:0;box-shadow:none;color:var(--text);display:flex;align-items:center;justify-content:center;padding:0;border-radius:50%}
+#view-chat .bar .iconbtn svg{width:27px;height:27px;display:block}
+#view-chat .bar .iconbtn:active{background:var(--border)}
+#view-chat .bar .iconbtn.rec{background:#fa5151;color:#fff}
+#view-chat .bar input[type=text]{flex:1;min-width:0;height:40px;border:0;border-radius:6px;padding:9px 12px;font-size:16px;background:var(--input);color:var(--text);outline:none}
+html[data-theme="dark"] #view-chat .bar input[type=text]{background:#2c2c2c}
+#sendBtn{display:none;flex:none;height:38px;padding:0 16px;background:#07c160;color:#fff;border:0;border-radius:6px;font-size:15px;box-shadow:none}
+#emojiPanel,#plusPanel{display:none;border-top:1px solid var(--border);background:var(--surface2);padding:12px 10px calc(10px + env(safe-area-inset-bottom));max-height:300px;overflow-y:auto}
+#emojiPanel.open,#plusPanel.open{display:block}
+.emo-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:2px}
+.emo-grid span{font-size:25px;text-align:center;padding:7px 0;cursor:pointer;border-radius:8px;line-height:1.2}
+.emo-grid span:active{background:var(--border)}
+.emo-big{display:flex;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);overflow-x:auto}
+.emo-big span{font-size:44px;cursor:pointer;flex:none;line-height:1.2}
+.plus-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 8px;padding:4px 6px}
+.plus-item{display:flex;flex-direction:column;align-items:center;gap:7px;cursor:pointer;font-size:12px;color:var(--muted);background:none;border:0;box-shadow:none;padding:0;font-family:inherit}
+.plus-ico{width:56px;height:56px;border-radius:16px;background:var(--surface);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:26px;color:var(--text)}
+.plus-item:active .plus-ico{background:var(--border)}
+/* 气泡微信式 */
+#msgs{padding:12px 12px 14px}
+#msgs .row{margin:16px 0;gap:10px}
+#msgs .av{width:40px;height:40px;border-radius:6px;flex:none}
+#msgs .bub{max-width:min(68vw,520px);border-radius:6px;padding:10px 12px;font-size:16px;line-height:1.45;position:relative}
+#msgs .me .bub{background:#95ec69;color:#191919}
+html[data-theme="dark"] #msgs .me .bub{background:#3eb575;color:#0d1f14}
+#msgs .meta{font-size:12px;color:#b2b2b2;margin:0 2px 4px}
+#msgs .msgmain{min-width:0;display:flex;flex-direction:column;align-items:flex-start}
+#msgs .me .msgmain{align-items:flex-end}
+#msgs .timetag{text-align:center;color:#b2b2b2;font-size:12px;margin:18px 0 4px}
+/* 底部菜单（通话/选人） */
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;z-index:60}
+.sheet.open{display:flex}
+.sheet-card{width:100%;max-width:560px;margin:0 auto;background:var(--surface2);border-radius:16px 16px 0 0;padding:8px 12px calc(12px + env(safe-area-inset-bottom));animation:sheetUp .22s ease;max-height:78dvh;overflow-y:auto}
+@keyframes sheetUp{from{transform:translateY(40px);opacity:.6}to{transform:none;opacity:1}}
+.sheet-row{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:16px;background:var(--surface);color:var(--text);border:0;border-radius:12px;font-size:16px;margin-top:8px;box-shadow:none;font-family:inherit;cursor:pointer}
+.sheet-row:active{background:var(--border)}
+.sheet-title{text-align:center;color:var(--muted);font-size:13px;padding:10px 0 2px}
+.sheet-member{justify-content:flex-start;text-align:left}
+.sheet-member .av{width:42px;height:42px;border-radius:6px}
+.sheet-member .sm-name{flex:1;font-size:16px}
+.sheet-member .sm-on{font-size:12px;color:#07c160}
+/* 聊天/群聊信息页 */
+#chatInfo{position:fixed;inset:0;background:var(--bg);z-index:55;display:none;flex-direction:column}
+#chatInfo.open{display:flex}
+.ci-head{display:flex;align-items:center;height:52px;padding:0 8px;background:var(--surface2);border-bottom:1px solid var(--border);flex:none}
+.ci-head button{background:none;border:0;color:var(--text);font-size:16px;box-shadow:none;padding:8px}
+.ci-head b{flex:1;text-align:center;font-size:17px;font-weight:600;margin-right:52px}
+.ci-body{flex:1;overflow-y:auto;padding-bottom:30px}
+.ci-profile{background:var(--surface);padding:22px 16px;text-align:center;margin-bottom:8px}
+.ci-profile .av{width:68px;height:68px;border-radius:8px;font-size:30px;margin:0 auto 10px}
+.ci-nick{font-size:19px;font-weight:600}
+.ci-sub{color:var(--muted);font-size:13px;margin-top:4px}
+.ci-actions{display:flex;gap:12px;justify-content:center;margin-top:16px}
+.ci-actions button{flex:1;max-width:150px;padding:11px 0;border-radius:8px;font-size:15px}
+.ci-actions .ghost{background:var(--surface2);color:var(--text);border:1px solid var(--border)}
+.ci-members{background:var(--surface);padding:16px;margin-bottom:8px}
+.ci-mgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:16px 8px}
+.ci-member{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:var(--muted);min-width:0}
+.ci-member .av{width:50px;height:50px;border-radius:6px}
+.ci-member span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ci-group{background:var(--surface);margin-bottom:8px}
+.ci-row{display:flex;align-items:center;width:100%;padding:16px;background:none;border:0;border-bottom:1px solid var(--border);color:var(--text);font-size:16px;text-align:left;box-shadow:none;font-family:inherit;cursor:pointer}
+.ci-row:last-child{border-bottom:0}
+.ci-row:active{background:var(--surface2)}
+.ci-row .ci-val{flex:1;text-align:right;color:var(--muted);font-size:14px;margin:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ci-row .ci-arrow{color:#c7c7cc}
+.ci-danger{justify-content:center;color:#fa5151;font-weight:500}
+html.liquid #view-chat footer{margin:0 10px calc(8px + env(safe-area-inset-bottom))}
+html.liquid #emojiPanel,html.liquid #plusPanel{background:transparent;border-top:1px solid var(--liq-line)}
+html.liquid .plus-ico{background:var(--liq-strong);border-color:var(--liq-line)}
+html.liquid .sheet-card{background:var(--liq-strong)}
+
 </style><script>if(!/FeiliaoApp/.test(navigator.userAgent))document.documentElement.classList.add('desktop');</script></head><body>
 
 <header><div class="hrow">
@@ -1498,7 +1573,7 @@ html.liquid[data-theme="dark"] #authBox .auth-github .auth-other-ico{background:
 <div class="hright">
 <button class="hicon" id="searchBtn" onclick="openSearch()" title="搜索" aria-label="搜索"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20.5 20.5L16.7 16.7"/></svg></button>
 <button class="hicon" id="plusBtn" onclick="togglePlusMenu(event)" title="更多" aria-label="更多"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></button>
-<button class="ghost" id="phoneBtn" onclick="startCallPrompt()" title="打电话">📞</button>
+<button id="dotsBtn" onclick="openChatInfo()" title="聊天信息" aria-label="聊天信息">···</button>
 </div>
 </div>
 <div id="plusMenu">
@@ -1586,16 +1661,31 @@ html.liquid[data-theme="dark"] #authBox .auth-github .auth-other-ico{background:
 <div id="searchBar"><input type="text" id="searchInp" placeholder="搜索当前会话消息" oninput="renderMsgs()"><button class="ghost" style="color:var(--text);border:1px solid var(--border)" onclick="toggleSearch(false)">取消</button></div>
 <div id="msgs"></div>
 <div id="quoteBar"><span id="quoteText"></span><button class="iconbtn" onclick="clearQuote()">✕</button></div>
-<footer><div class="emo" id="emo"></div><div class="bar">
-<button class="iconbtn" title="拍照" onclick="takePhoto('chat')">📷</button><button class="iconbtn" title="相册" onclick="document.getElementById('imgFile').click()">🖼️</button>
-<button class="iconbtn" title="发视频" onclick="document.getElementById('vidFile').click()">🎬</button>
-<button class="iconbtn" id="voiceBtn" title="语音消息" onclick="toggleRecord()">🎤</button>
+<footer><div class="bar">
+<button class="iconbtn" id="voiceBtn" title="语音消息" aria-label="语音消息" onclick="toggleRecord()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M9.5 10.5a2.5 2.5 0 005 0M12 15.5V18"/></svg></button>
+<input type="text" id="inp" placeholder="说点什么" maxlength="500" oninput="syncSendBtn()" onfocus="closeChatPanels()">
+<button class="iconbtn" id="emojiBtn" title="表情" aria-label="表情" onclick="toggleEmojiPanel()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2"/><circle cx="9" cy="9.5" r=".7" fill="currentColor"/><circle cx="15" cy="9.5" r=".7" fill="currentColor"/></svg></button>
+<button class="iconbtn" id="plusChatBtn" title="更多功能" aria-label="更多功能" onclick="togglePlusPanel()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></button>
+<button id="sendBtn" onclick="send()">发送</button>
 <input type="file" id="imgFile" accept="image/*" hidden>
 <input type="file" id="vidFile" accept="video/*" hidden>
-<button class="iconbtn" title="更多" onclick="openMore()">➕</button>
 <input type="file" id="anyFile" hidden>
-<input type="text" id="inp" placeholder="说点什么…" maxlength="500"><button id="sendBtn" onclick="send()">发送</button></div>
-<div class="hint" id="recHint"></div></footer>
+</div>
+<div class="hint" id="recHint"></div>
+<div id="emojiPanel"><div class="emo-grid" id="emoGrid"></div><div class="emo-big" id="emoBig"></div></div>
+<div id="plusPanel"><div class="plus-grid">
+<button class="plus-item" onclick="plusPanelAction('album')"><span class="plus-ico">🖼️</span>相册</button>
+<button class="plus-item" onclick="plusPanelAction('camera')"><span class="plus-ico">📷</span>拍摄</button>
+<button class="plus-item" onclick="plusPanelAction('video')"><span class="plus-ico">🎬</span>视频</button>
+<button class="plus-item" onclick="plusPanelAction('voicecall')"><span class="plus-ico">📞</span>语音通话</button>
+<button class="plus-item" onclick="plusPanelAction('videocall')"><span class="plus-ico">🎥</span>视频通话</button>
+<button class="plus-item" onclick="plusPanelAction('file')"><span class="plus-ico">📁</span>文件</button>
+<button class="plus-item" onclick="plusPanelAction('location')"><span class="plus-ico">📍</span>位置</button>
+<button class="plus-item" onclick="plusPanelAction('redpacket')"><span class="plus-ico">🧧</span>红包</button>
+<button class="plus-item" onclick="plusPanelAction('card')"><span class="plus-ico">📇</span>名片</button>
+<button class="plus-item" onclick="plusPanelAction('mention')"><span class="plus-ico">@</span>提及</button>
+<button class="plus-item" onclick="plusPanelAction('search')"><span class="plus-ico">🔍</span>查找记录</button>
+</div></div></footer>
 </section>
 <div id="desktopEmpty">选择一个会话开始聊天</div>
 </main>
@@ -1626,6 +1716,8 @@ html.liquid[data-theme="dark"] #authBox .auth-github .auth-other-ico{background:
 </div>
 
 
+<div class="sheet" id="callSheet" onclick="if(event.target===this)closeSheet('callSheet')"><div class="sheet-card" id="callSheetBody"></div></div>
+<div id="chatInfo"><div class="ci-head"><button onclick="closeChatInfo()">‹ 返回</button><b id="ciTitle">聊天信息</b></div><div class="ci-body" id="ciBody"></div></div>
 <div id="wxDialog"><div class="wx-dlg-card"><div class="wx-dlg-body"><div class="wx-dlg-title" id="wxDlgTitle"></div><input class="wx-dlg-input" id="wxDlgInput" style="display:none"></div><div class="wx-dlg-btns"><button id="wxDlgCancel">取消</button><button id="wxDlgOk" class="wx-dlg-ok">确定</button></div></div></div>
 <div class="modal" id="authBox" style="display:flex;z-index:40"><div class="card nickcard">
 <div class="biglogo"><img src="/icon-192.png" alt="飞聊"></div><h2 id="authTitle">登录飞聊</h2><p class="hint" id="authHint">登录后开始聊天</p>
@@ -1697,14 +1789,6 @@ html.liquid[data-theme="dark"] #authBox .auth-github .auth-other-ico{background:
 <audio id="remoteAudio" autoplay></audio>
 <div class="modal" id="msgMenuBox"><div class="card"><h3>消息操作</h3><div class="menulist" id="msgMenuList"></div>
 <button class="ghost" style="width:100%" onclick="closeModal('msgMenuBox')">取消</button></div></div>
-<div class="modal" id="moreBox"><div class="card"><h3>更多功能</h3><div class="menulist">
-<button class="ghost" onclick="closeModal('moreBox');document.getElementById('anyFile').click()">📁 发文件（≤5MB）</button>
-<button class="ghost" onclick="sendSticker()">😀 发大表情</button>
-<button class="ghost" onclick="sendLocation()">📍 发位置</button>
-<button class="ghost" onclick="sendRedpacket()">🧧 发趣味红包</button>
-<button class="ghost" onclick="mentionPrompt()">@ 提及成员</button>
-<button class="ghost" onclick="closeModal('moreBox');toggleSearch(true)">🔍 搜索消息</button>
-</div><button class="ghost" style="width:100%" onclick="closeModal('moreBox')">关闭</button></div></div>
 <div class="modal" id="favBox"><div class="card"><h3>我的收藏</h3><div id="favList"></div>
 <button class="ghost" style="width:100%;margin-top:8px" onclick="closeModal('favBox')">关闭</button></div></div>
 <div class="modal" id="bgBox"><div class="card"><h3>聊天背景</h3>
@@ -1990,8 +2074,34 @@ async function logout(){if(!await wxConfirm('退出登录？'))return;
 stopEvents();try{await fetch('/api/logout',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'})}catch(e){}
 token='';nick='';username='';localStorage.removeItem('feiliaoToken');openModal('authBox');startQrLogin(true)}
 document.getElementById('authPass').addEventListener('keydown',e=>{if(e.key==='Enter')submitAuth()});
-'😀 😂 👍 ❤️ 🎉 😎 🤔 👏'.split(' ').forEach(e=>{const s=document.createElement('span');s.textContent=e;
-s.onclick=()=>{const i=document.getElementById('inp');i.value+=e;i.focus()};document.getElementById('emo').appendChild(s)});
+const EMOJIS='😀 😁 😂 🤣 😊 😍 😘 😎 🤔 😴 😭 😡 👍 👎 👏 🙏 💪 🔥 ❤️ 💔 🎉 🎂 🌸 ⭐ 🍀 🐼 🐱 🐶 🦊 🚀 💎 ⚽ 🍺 ☕ 🌙 ☀️ 🌈 😅 😉 😋 🤩 🥰 😇 🙃 😜 🤪 😏 😌 😔 😷 🤒 🥳 😱 🤯 🥺 😤'.split(' ');
+EMOJIS.forEach(e=>{const sp=document.createElement('span');sp.textContent=e;
+sp.onclick=()=>{const i=document.getElementById('inp');i.value+=e;syncSendBtn()};document.getElementById('emoGrid').appendChild(sp)});
+['😀','😂','🥰','😎','🤔','👍','❤️','🎉','🐼','🔥'].forEach(e=>{const sp=document.createElement('span');sp.textContent=e;sp.title='发大表情';
+sp.onclick=async()=>{closeChatPanels();await post('/api/send',{nick,avatar,room,type:'sticker',text:e});load()};
+document.getElementById('emoBig').appendChild(sp)});
+function syncSendBtn(){const has=document.getElementById('inp').value.trim().length>0;
+document.getElementById('sendBtn').style.display=has?'block':'none';
+document.getElementById('plusChatBtn').style.display=has?'none':'flex'}
+function closeChatPanels(){['emojiPanel','plusPanel'].forEach(id=>{const el=document.getElementById(id);if(el)el.classList.remove('open')})}
+function toggleEmojiPanel(){const p=document.getElementById('emojiPanel'),q=document.getElementById('plusPanel');
+const open=!p.classList.contains('open');q.classList.remove('open');p.classList.toggle('open',open);
+if(open)document.getElementById('inp').blur()}
+function togglePlusPanel(){const p=document.getElementById('plusPanel'),q=document.getElementById('emojiPanel');
+const open=!p.classList.contains('open');q.classList.remove('open');p.classList.toggle('open',open);
+if(open)document.getElementById('inp').blur()}
+async function plusPanelAction(a){closeChatPanels();
+if(a==='album')document.getElementById('imgFile').click();
+else if(a==='camera')takePhoto('chat');
+else if(a==='video')document.getElementById('vidFile').click();
+else if(a==='file')document.getElementById('anyFile').click();
+else if(a==='location')sendLocation();
+else if(a==='redpacket')sendRedpacket();
+else if(a==='mention')mentionPrompt();
+else if(a==='search')toggleSearch(true);
+else if(a==='voicecall')callFromChat(false);
+else if(a==='videocall')callFromChat(true);
+else if(a==='card'){await post('/api/send',{nick,avatar,room,type:'text',text:'📇 我的名片：'+nick+'（飞聊号 '+username+'）'});load()}}
 function avHtml(m){const a=m.avatar||'';
 if(a.indexOf('data:image')===0||a.indexOf('http')===0)return '<div class="av" style="position:relative;background:'+color(m.nick)+'">'+esc((m.nick||'?')[0])+'<img src="'+esc(a)+'" referrerpolicy="no-referrer" onerror="this.remove()" style="position:absolute;inset:0"></div>';
 if(a)return '<div class="av" style="background:#fff;border:1px solid #ddd">'+esc(a)+'</div>';
@@ -2030,7 +2140,7 @@ document.getElementById('backBtn').style.display='none'}
 else{view='chat';showPage('chat');
 document.getElementById('tabbar').style.display='none';
 document.getElementById('backBtn').style.display='block'}
-document.getElementById('phoneBtn').style.display='block';
+document.getElementById('dotsBtn').style.display='block';closeChatPanels();
 const cur=rooms.find(x=>x.id===room);
 document.getElementById('headerTitle').textContent=cur?roomTitle(cur):'大厅';renderHeaderSub();load()}
 function backToList(){markRead(room);navStack=[];switchTab('messages');load()}
@@ -2105,9 +2215,14 @@ function renderMsgs(){const box=document.getElementById('msgs');
 const q=(document.getElementById('searchInp').value||'').trim();
 const list=q?currentMsgs.filter(m=>(m.text||'').includes(q)||m.nick.includes(q)):currentMsgs;
 const atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<160;
+const curRoom=rooms.find(x=>x.id===room);const isGroup=!curRoom||curRoom.type!=='dm';
+let lastTag=0;
 box.innerHTML=list.length?list.map(m=>{
 if(m.type==='recalled')return '<div class="sysrow">'+esc(m.nick===nick?'你':m.nick)+' 撤回了一条消息</div>';
-return '<div class="row '+(m.nick===nick?'me':'')+'">'+avHtml(m)+'<div><div class="meta">'+esc(m.nick)+' '+new Date(m.ts).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})+'</div>'+
+const mine=m.nick===nick;let tag='';
+if(m.ts-lastTag>5*60*1000){lastTag=m.ts;tag='<div class="timetag">'+fmtTime(m.ts)+' '+new Date(m.ts).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})+'</div>'}
+const meta=(!mine&&isGroup)?'<div class="meta">'+esc(m.nick)+'</div>':'';
+return tag+'<div class="row '+(mine?'me':'')+'">'+avHtml(m)+'<div class="msgmain">'+meta+
 '<div class="bub'+(m.type==='redpacket'?' redpacket':'')+'" data-mid="'+m.id+'" '+(m.type==='redpacket'?'onclick="claimRedpacket('+m.id+')"':'')+'>'+
 (m.quote?'<div class="quotebox">'+esc(m.quote.nick)+'：'+esc(m.quote.text)+'</div>':'')+msgBody(m)+'</div></div></div>'}).join('')
 :'<div class="empty">'+(q?'没搜到相关消息':'还没有消息，发一条吧')+'</div>';
@@ -2174,7 +2289,7 @@ renderHeaderSub();renderAll();
 }catch(e){}}
 async function post(url,obj){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(obj)});
 const d=await r.json().catch(()=>({}));if(r.status===401){handle401()}else if(!r.ok)alert(d.error||'发送失败');return d}
-async function send(){const i=document.getElementById('inp');const t=i.value.trim();if(!t||!nick)return;i.value='';
+async function send(){const i=document.getElementById('inp');const t=i.value.trim();if(!t||!nick)return;i.value='';syncSendBtn();
 const q=quoteMsg;clearQuote();
 await post('/api/send',{nick,avatar,room,type:'text',text:t,quote:q});load();}
 function clearQuote(){quoteMsg=null;document.getElementById('quoteBar').style.display='none'}
@@ -2217,13 +2332,13 @@ if(recorder&&recorder.state==='recording'){recorder.stop();return}
 try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});
 recorder=new MediaRecorder(stream);recChunks=[];recStart=Date.now();
 recorder.ondataavailable=e=>{if(e.data.size)recChunks.push(e.data)};
-recorder.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());btn.classList.remove('rec');btn.textContent='🎤';hint.textContent='';
+recorder.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());btn.classList.remove('rec');hint.textContent='';
 const dur=Math.max(1,Math.round((Date.now()-recStart)/1000));
 const blob=new Blob(recChunks,{type:recorder.mimeType||'audio/webm'});
 if(blob.size>1.5*1024*1024)return alert('语音太长了，短一点');
 const data=await fileToDataUrl(blob);
 await post('/api/send',{nick,avatar,room,type:'audio',media:data,dur});load();};
-recorder.start();btn.classList.add('rec');btn.textContent='⏹️';hint.textContent='录音中…再点 🎤 发送';
+recorder.start();btn.classList.add('rec');hint.textContent='录音中…再点语音按钮发送';
 setTimeout(()=>{if(recorder&&recorder.state==='recording')recorder.stop()},60000);
 }catch(err){alert('没有麦克风权限，请在浏览器里允许使用麦克风后再试')}}
 // 个人资料
@@ -2266,8 +2381,79 @@ function startCallTimer(){if(callTimer)return;callSecs=0;
 callUI('通话中 · '+callPeer+' · 0:00','<button class="danger" onclick="endCall(true)">挂断</button>');
 callTimer=setInterval(()=>{callSecs++;const m=Math.floor(callSecs/60),s=('0'+callSecs%60).slice(-2);
 document.getElementById('callState').textContent='通话中 · '+callPeer+' · '+m+':'+s},1000)}
-async function startCallPrompt(){const to=(await wxPrompt('输入对方昵称（对方要同时打开飞聊）')||'').trim();if(!to)return;
-startCall(to,await wxConfirm('打视频电话？点「取消」则打语音电话'))}
+let pendingCallVideo=false,pendingCallPeer='';
+function closeSheet(id){document.getElementById(id).classList.remove('open')}
+function openSheet(html){document.getElementById('callSheetBody').innerHTML=html;
+document.getElementById('callSheet').classList.add('open')}
+function dmPeer(){const cur=rooms.find(x=>x.id===room);
+if(cur&&cur.type==='dm')return (cur.members||[]).find(x=>x!==nick)||'';return ''}
+function callFromChat(video){pendingCallVideo=!!video;
+if(room.startsWith('ft_'))return alert('文件传输助手不能打电话');
+const peer=dmPeer();if(peer)return startCall(peer,pendingCallVideo);
+openCallMemberPicker()}
+function startCallPrompt(){if(room.startsWith('ft_'))return alert('文件传输助手不能打电话');
+pendingCallPeer=dmPeer();
+openSheet('<div class="sheet-title">'+(pendingCallPeer?('与 '+esc(pendingCallPeer)+' 通话'):'选择通话方式')+'</div>'
++'<button class="sheet-row" onclick="callMenuPick(false)">📞 语音通话</button>'
++'<button class="sheet-row" onclick="callMenuPick(true)">🎥 视频通话</button>'
++'<button class="sheet-row" onclick="closeSheet(\\'callSheet\\')">取消</button>')}
+function callMenuPick(video){pendingCallVideo=!!video;closeSheet('callSheet');
+if(pendingCallPeer){const p=pendingCallPeer;pendingCallPeer='';startCall(p,pendingCallVideo)}
+else openCallMemberPicker()}
+function openCallMemberPicker(){const list=contacts.filter(c=>c.nick!==nick)
+.slice().sort((a,b)=>(b.online-a.online)||a.nick.localeCompare(b.nick,'zh'));
+if(!list.length)return alert('还没有其他成员');
+openSheet('<div class="sheet-title">选择成员'+(pendingCallVideo?'（视频通话）':'（语音通话）')+'</div>'
++list.map(c=>'<button class="sheet-row sheet-member" data-peer="'+esc(c.nick)+'">'+avHtml(c)
++'<span class="sm-name">'+esc(c.nick)+'</span>'+(c.online?'<span class="sm-on">在线</span>':'')+'</button>').join('')
++'<button class="sheet-row" onclick="closeSheet(\\'callSheet\\')">取消</button>');
+document.querySelectorAll('#callSheetBody .sheet-member').forEach(b=>b.onclick=()=>{
+closeSheet('callSheet');startCall(b.dataset.peer,pendingCallVideo)})}
+// ===== 聊天/群聊信息页（右上角 …） =====
+function openChatInfo(){const cur=rooms.find(x=>x.id===room)||{id:room,name:roomTitle({name:'大厅'})};
+const body=document.getElementById('ciBody');
+if(cur.type==='ft'||room.startsWith('ft_')){
+document.getElementById('ciTitle').textContent='聊天信息';
+body.innerHTML='<div class="ci-profile"><div class="av" style="background:#07c160">📁</div>'
++'<div class="ci-nick">文件传输助手</div><div class="ci-sub">可发送文件到电脑和手机</div></div>'
++'<div class="ci-group"><button class="ci-row" onclick="ciSearch()">查找聊天记录<span class="ci-arrow">›</span></button>'
++'<button class="ci-row" onclick="ciClear()">清空聊天记录<span class="ci-arrow">›</span></button></div>';
+}else if(cur.type==='dm'){const peer=dmPeer();const c=contacts.find(x=>x.nick===peer)||{nick:peer,avatar:''};
+document.getElementById('ciTitle').textContent='聊天信息';
+body.innerHTML='<div class="ci-profile">'+avHtml(c)+'<div class="ci-nick">'+esc(peer)+'</div>'
++'<div class="ci-sub">'+(c.username?('飞聊号：'+esc(c.username)+' · '):'')+(c.online?'在线':'离线')+'</div>'
++'<div class="ci-actions"><button onclick="closeChatInfo()">发消息</button>'
++'<button class="ghost" data-call="0">📞 语音通话</button>'
++'<button class="ghost" data-call="1">🎥 视频通话</button></div></div>'
++'<div class="ci-group"><button class="ci-row" onclick="ciSearch()">查找聊天记录<span class="ci-arrow">›</span></button>'
++'<button class="ci-row" onclick="ciClear()">清空聊天记录<span class="ci-arrow">›</span></button></div>';
+body.querySelectorAll('[data-call]').forEach(b=>b.onclick=()=>{closeChatInfo();startCall(peer,b.dataset.call==='1')});
+}else{const members=[{nick,avatar,username,online:true}]
+.concat(contacts.filter(c=>c.nick!==nick));
+document.getElementById('ciTitle').textContent='群聊信息';
+body.innerHTML='<div class="ci-members"><div class="ci-mgrid">'
++members.map(c=>'<div class="ci-member">'+avHtml(c)+'<span>'+esc(c.nick)+'</span></div>').join('')
++'</div><div class="ci-sub" style="margin-top:12px">共 '+members.length+' 人</div></div>'
++'<div class="ci-group">'
++'<button class="ci-row" onclick="ciRename()">群聊名称<span class="ci-val">'+esc(cur.name||'群聊')+'</span><span class="ci-arrow">›</span></button>'
++'<button class="ci-row" onclick="ciNotice()">群公告<span class="ci-val">'+esc(cur.notice||'未设置')+'</span><span class="ci-arrow">›</span></button>'
++'<button class="ci-row" onclick="ciSearch()">查找聊天记录<span class="ci-arrow">›</span></button>'
++'<button class="ci-row" onclick="ciClear()">清空聊天记录<span class="ci-arrow">›</span></button></div>'
++(room==='hall'?'':'<div class="ci-group"><button class="ci-row ci-danger" onclick="ciLeave()">退出群聊</button></div>');
+}
+document.getElementById('chatInfo').classList.add('open')}
+function closeChatInfo(){document.getElementById('chatInfo').classList.remove('open')}
+function ciSearch(){closeChatInfo();toggleSearch(true)}
+async function ciClear(){if(!await wxConfirm('清空聊天记录？只清你自己这边看到的。'))return;
+const d=await post('/api/chat/clear',{room});if(d.ok){closeChatInfo();lastMsgSig='';currentMsgs=[];renderMsgs();load();alert('已清空')}}
+async function ciRename(){const cur=rooms.find(x=>x.id===room);if(!cur)return;
+const name=(await wxPrompt('群聊名称',cur.name||'')||'').trim();if(!name)return;
+const d=await post('/api/chat/rename',{room,name});if(d.ok){await load();openChatInfo()}}
+async function ciNotice(){const cur=rooms.find(x=>x.id===room);if(!cur)return;
+const text=await wxPrompt('群公告',(cur&&cur.notice)||'');if(text===null)return;
+const d=await post('/api/chat/notice',{room,text});if(d.ok){await load();openChatInfo()}}
+async function ciLeave(){if(!await wxConfirm('退出群聊？退出后不再收到这个群的消息。'))return;
+const d=await post('/api/chat/leave',{room});if(d.ok){closeChatInfo();window._chatOpened=false;backToList()}}
 async function startCall(to,video){if(to===nick)return alert('不能给自己打电话');
 callPeer=to;callVideo=!!video;
 callUI('正在呼叫 '+to+' …','<button class="danger" onclick="endCall(true)">取消</button>');
@@ -2305,31 +2491,31 @@ else if(d.kind==='reject'){alert(callPeer+' 拒绝了通话或不在线');endCal
 else if(d.kind==='hangup'){endCall(false)}}
 
 // 更多：文件/表情包/位置/红包/@/搜索
-function openMore(){openModal('moreBox')}
+function openMore(){togglePlusPanel()}
 function toggleSearch(on){document.getElementById('searchBar').style.display=on?'flex':'none';
 if(on)document.getElementById('searchInp').focus();else{document.getElementById('searchInp').value='';renderMsgs()}}
 document.getElementById('anyFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
 if(f.size>5*1024*1024)return alert('文件不能超过 5MB');
 const data=await fileToDataUrl(f);
 await postWithProgress('/api/send',{nick,avatar,room,type:'file',media:data,fileName:f.name},'文件上传中 '+f.name);load();});
-async function sendSticker(){closeModal('moreBox');
+async function sendSticker(){closeChatPanels();
 const list=['😀','😂','🥰','😎','🤔','👍','❤️','🎉','🐼','🔥'];
 const pick=await wxPrompt('选个大表情发送：\\n'+list.map((e,i)=>(i+1)+'. '+e).join('  '),'1');
 const idx=parseInt(pick)-1;if(isNaN(idx)||!list[idx])return;
 await post('/api/send',{nick,avatar,room,type:'sticker',text:list[idx]});load()}
-function sendLocation(){closeModal('moreBox');
+function sendLocation(){closeChatPanels();
 if(!navigator.geolocation)return alert('浏览器不支持定位');
 navigator.geolocation.getCurrentPosition(async pos=>{
 await post('/api/send',{nick,avatar,room,type:'location',lat:pos.coords.latitude,lng:pos.coords.longitude,text:'我的位置'});load();
 },()=>alert('定位失败，请允许浏览器获取位置'))}
-async function sendRedpacket(){closeModal('moreBox');
+async function sendRedpacket(){closeChatPanels();
 const amt=parseFloat(await wxPrompt('趣味红包金额（虚拟，不涉及真钱）','8.88'));
 if(!amt||amt<=0)return;
 const note=await wxPrompt('祝福语','恭喜发财')||'恭喜发财';
 await post('/api/send',{nick,avatar,room,type:'redpacket',amount:amt,note});load()}
 async function claimRedpacket(id){const d=await post('/api/redpacket',{id,nick});
 if(d.ok){alert('🧧 领取成功 ¥'+Number(d.amount).toFixed(2)+'（趣味红包，不涉及真钱）');lastMsgSig='';load()}}
-async function mentionPrompt(){closeModal('moreBox');
+async function mentionPrompt(){closeChatPanels();
 const others=contacts.filter(c=>c.nick!==nick).map(c=>c.nick);
 if(!others.length)return alert('还没有其他成员');
 const who=await wxPrompt('提及谁？输入昵称：\\n'+others.join('、'),others[0]);
@@ -2871,7 +3057,7 @@ document.body.classList.add('chat-open')}
 else if(name!=='chat')document.body.classList.remove('chat-open')}
 function setHeader(title,sub){document.getElementById('headerTitle').textContent=title;
 document.getElementById('backBtn').style.display=sub?'block':'none';
-document.getElementById('phoneBtn').style.display='none'}
+document.getElementById('dotsBtn').style.display='none'}
 function switchTab(t){view=t;navStack=[];showPage(t);
 ['messages','contacts','discover','me'].forEach(x=>{const tb=document.getElementById('tab-'+x);if(tb)tb.classList.toggle('active',x===t)});
 document.getElementById('tabbar').style.display='flex';
@@ -4234,10 +4420,11 @@ presence[nick] = hbNow; db.users[nick] = { nick, avatar: acc.avatar || '', lastS
     const online = Object.keys(presence).filter(n => now - presence[n] < 15000 && !hiddenOnline.has(n));
     let sig = [];
     if (nick && signals[nick]) { sig = signals[nick]; signals[nick] = []; }
-    const msgs = db.messages.filter(m => (m.room || 'hall') === room).slice(-100).map(publicMsg);
-    const visibleRooms = [ftRoom].concat(db.rooms.filter(r => r.type !== 'dm' || (r.members || []).includes(nick)));
+    const clearedAt = (acc.clearedRooms || {})[room] || 0;
+    const msgs = db.messages.filter(m => (m.room || 'hall') === room && m.ts > clearedAt).slice(-100).map(publicMsg);
+    const visibleRooms = [ftRoom].concat(db.rooms.filter(r => !(acc.leftRooms || []).includes(r.id) && (r.type !== 'dm' || (r.members || []).includes(nick))));
     const conversations = visibleRooms.map(r => {
-      const rm = db.messages.filter(m => (m.room || 'hall') === r.id);
+      const rm = db.messages.filter(m => (m.room || 'hall') === r.id && m.ts > ((acc.clearedRooms || {})[r.id] || 0));
       const last = rm.length ? publicMsg(rm[rm.length - 1]) : null;
       return { room: r, count: rm.length, last, times: rm.slice(-100).map(m => [m.ts, m.nick]) };
     });
@@ -4258,11 +4445,35 @@ presence[nick] = hbNow; db.users[nick] = { nick, avatar: acc.avatar || '', lastS
     if (!name) return json(res, 400, { error: '群名不能为空' });
     if (db.banned.includes(acc.nick)) return json(res, 403, { error: '你已被管理员封禁' });
     const exist = db.rooms.find(r => r.type !== 'dm' && r.name === name);
-    if (exist) return json(res, 200, { ok: true, room: exist });
+    if (exist) { if (acc.leftRooms) acc.leftRooms = acc.leftRooms.filter(x => x !== exist.id); save(); return json(res, 200, { ok: true, room: exist }); }
     if (db.rooms.length >= 50) return json(res, 400, { error: '群聊数量已达上限' });
     const room = { id: 'r' + Date.now().toString(36) + Math.floor(Math.random() * 999), name, ts: Date.now() };
     db.rooms.push(room); save(); broadcast('state', { kind: 'room' });
     json(res, 200, { ok: true, room });
+  }); }
+  if (url === '/api/chat/clear' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return; return body(req, d => {
+    const room = String(d.room || ''); if (!room) return json(res, 400, { error: '会话不对' });
+    if (!acc.clearedRooms) acc.clearedRooms = {};
+    acc.clearedRooms[room] = Date.now(); save(); json(res, 200, { ok: true });
+  }); }
+  if (url === '/api/chat/leave' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return; return body(req, d => {
+    const room = String(d.room || '');
+    if (!room || room === 'hall' || room.startsWith('ft_')) return json(res, 400, { error: '这个会话不能退出' });
+    if (!acc.leftRooms) acc.leftRooms = [];
+    if (!acc.leftRooms.includes(room)) acc.leftRooms.push(room);
+    save(); json(res, 200, { ok: true });
+  }); }
+  if (url === '/api/chat/rename' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return; return body(req, d => {
+    const r = db.rooms.find(x => x.id === d.room && x.type !== 'dm');
+    const name = String(d.name || '').trim().slice(0, 20);
+    if (!r || !name) return json(res, 400, { error: '群名不能为空' });
+    r.name = name; save(); broadcast('state', { kind: 'room' }); json(res, 200, { ok: true, room: r });
+  }); }
+  if (url === '/api/chat/notice' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return; return body(req, d => {
+    const r = db.rooms.find(x => x.id === d.room && x.type !== 'dm');
+    if (!r) return json(res, 404, { error: '群聊不存在' });
+    r.notice = String(d.text || '').trim().slice(0, 200); save();
+    broadcast('state', { kind: 'room' }); json(res, 200, { ok: true, room: r });
   }); }
   if (url === '/api/send' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return;
     if (!rateLimit('send|' + acc.username, 60, 60 * 1000))
