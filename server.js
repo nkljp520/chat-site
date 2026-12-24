@@ -150,6 +150,62 @@ async function fetchBiliSearch(q, pn) {
     return hit ? { ok: true, list: hit.list } : { ok: false, list: [] };
   }
 }
+
+// B站直链播放：iframe 在 APP WebView 黑屏，改服务端取 playurl 直链并代理流（带 Referer 防盗链，Range 透传）
+const biliPlayCache = {}; // bvid -> {ts, url}
+async function fetchBiliPlayUrl(bvid) {
+  const hit = biliPlayCache[bvid];
+  if (hit && Date.now() - hit.ts < 10 * 60 * 1000) return hit.url;
+  try {
+    // view 接口常被风控返 HTML，pagelist 更稳；不行再试 wbi/view
+    let cid = 0;
+    const pages = await biliGetJson('https://api.bilibili.com/x/player/pagelist?bvid=' + encodeURIComponent(bvid));
+    if (pages && pages.code === 0 && Array.isArray(pages.data) && pages.data[0]) cid = pages.data[0].cid;
+    if (!cid) {
+      const view = await biliGetJson('https://api.bilibili.com/x/web-interface/wbi/view?bvid=' + encodeURIComponent(bvid));
+      cid = view && view.data && (view.data.cid || (view.data.pages && view.data.pages[0] && view.data.pages[0].cid));
+    }
+    if (!cid) throw 0;
+    let d = await biliGetJson('https://api.bilibili.com/x/player/playurl?bvid=' + encodeURIComponent(bvid) +
+      '&cid=' + cid + '&qn=64&fnval=1&fourk=0');
+    if (!d || d.code !== 0 || !d.data || !Array.isArray(d.data.durl) || !d.data.durl[0]) {
+      // 普通 playurl 被风控时试 WBI 签名版
+      const mixin = await biliMixinKey();
+      if (mixin) {
+        const params = { bvid, cid: String(cid), qn: '64', fnval: '1', fourk: '0',
+          wts: String(Math.floor(Date.now() / 1000)) };
+        const qs = Object.keys(params).sort().map(k => k + '=' + encodeURIComponent(params[k])).join('&');
+        params.w_rid = crypto.createHash('md5').update(qs + mixin).digest('hex');
+        d = await biliGetJson('https://api.bilibili.com/x/player/wbi/playurl?' +
+          Object.keys(params).map(k => k + '=' + encodeURIComponent(params[k])).join('&'));
+      }
+    }
+    const url = d && d.data && Array.isArray(d.data.durl) && d.data.durl[0] && d.data.durl[0].url;
+    if (!url) throw 0;
+    biliPlayCache[bvid] = { ts: Date.now(), url };
+    const keys = Object.keys(biliPlayCache);
+    if (keys.length > 200) keys.slice(0, keys.length - 200).forEach(k => delete biliPlayCache[k]);
+    return url;
+  } catch (e) { return hit ? hit.url : ''; }
+}
+function proxyBiliStream(req, res, playUrl, redirects) {
+  const headers = Object.assign({}, BILI_HEADERS);
+  if (req.headers.range) headers.Range = req.headers.range;
+  const up = https.get(playUrl, { headers, timeout: 15000 }, r => {
+    if ([301, 302, 303, 307, 308].includes(r.statusCode) && r.headers.location && redirects < 3) {
+      r.resume(); return proxyBiliStream(req, res, r.headers.location, redirects + 1);
+    }
+    const out = { 'Content-Type': r.headers['content-type'] || 'video/mp4',
+      'Accept-Ranges': r.headers['accept-ranges'] || 'bytes', 'Cache-Control': 'no-store' };
+    if (r.headers['content-length']) out['Content-Length'] = r.headers['content-length'];
+    if (r.headers['content-range']) out['Content-Range'] = r.headers['content-range'];
+    res.writeHead(r.statusCode || 200, out);
+    r.pipe(res);
+    req.on('close', () => { try { r.destroy(); up.destroy(); } catch (e) {} });
+  });
+  up.on('timeout', () => { up.destroy(); if (!res.headersSent) { res.writeHead(504); res.end('timeout'); } });
+  up.on('error', () => { if (!res.headersSent) { res.writeHead(502); res.end('bad gateway'); } else { try { res.end(); } catch (e) {} } });
+}
 // 网页搜索：代理 DuckDuckGo html，解析标题/链接/摘要，缓存10分钟，失败降级返回直达搜索链接
 const webSearchCache = {}; // q -> {ts, results}
 function decodeEntities(t) {
@@ -378,6 +434,9 @@ const HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><met
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="飞聊">
+<script>(function(){try{var m=localStorage.getItem('themeMode')||'follow';
+var dark=m==='dark'||(m!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);
+document.documentElement.dataset.theme=dark?'dark':'light'}catch(e){}})();</script>
 <style>
 :root{
 --brand1:#06b6d4;--brand2:#10b981;--brand:linear-gradient(120deg,var(--brand1),var(--brand2));
@@ -1153,6 +1212,72 @@ border-radius:6px;padding:8px 22px;font-size:14px;box-shadow:none}
 html.desktop #qrLoginPanel{background:#1e1e1e;border-color:#333;color:#eee}
 html.desktop #authBox .card{border-color:#333}
 #qrLoginImg{border-color:#333}}
+
+/* ===== 深色模式 html[data-theme] 全站生效（手动/跟随系统，视频号保持黑底） ===== */
+html[data-theme="dark"]{--bg:#111111;--surface:#1c1c1c;--surface2:#232323;--text:#e8e8e8;--muted:#8a8a8a;--border:#2e2e2e;--bubble:#2c2c2c;--bubble-me:#95ec69;--input:#2c2c2c;--announce-bg:#2c270f;--announce-text:#f0d47a;--glass:#1c1c1c;--glass-strong:#1c1c1c;--glass-edge:#2e2e2e;--shadow:none;--shadow-lg:0 8px 30px rgba(0,0,0,.6)}
+html[data-theme="light"]{--bg:#ededed;--surface:#ffffff;--surface2:#f7f7f7;--text:#191919;--muted:#888888;--border:#e5e5e5;--bubble:#ffffff;--bubble-me:#95ec69;--input:#ffffff;--announce-bg:#fef6e0;--announce-text:#9a7b1e;--glass:#ffffff;--glass-strong:#ffffff;--glass-edge:#e5e5e5;--shadow:none;--shadow-lg:0 8px 30px rgba(0,0,0,.18)}
+html[data-theme="dark"] body{background:var(--bg);color:var(--text)}
+html[data-theme="light"] body{background:var(--bg);color:var(--text)}
+html[data-theme="dark"] .tab{color:#e8e8e8}
+html[data-theme="light"] .tab{color:#191919}
+html[data-theme="dark"] .sysrow{background:#3a3a3a;color:#ccc}
+html[data-theme="light"] .sysrow{background:#d5d5d5;color:#fff}
+html[data-theme="dark"] .conv,html[data-theme="dark"] .menurow{border-bottom-color:#262626}
+html[data-theme="light"] .conv,html[data-theme="light"] .menurow{border-bottom-color:#f0f0f0}
+html[data-theme="dark"] .wx-row+.wx-row::before{background:#262626}
+html[data-theme="light"] .wx-row+.wx-row::before{background:#f0f0f0}
+html[data-theme="dark"] .roomitem.cur,html[data-theme="dark"] .avpick span.sel{background:#123324}
+html[data-theme="light"] .roomitem.cur,html[data-theme="light"] .avpick span.sel{background:#e6f7ee}
+html[data-theme="dark"] #authBox{background:#111}
+html[data-theme="dark"] #authBox .card{background:#111;color:#eee}
+html[data-theme="dark"] #authBox h2,html[data-theme="dark"] #authBox .auth-row>span,html[data-theme="dark"] #authBox .auth-code-row>span{color:#eee}
+html[data-theme="dark"] #authBox input[type=text],html[data-theme="dark"] #authBox input[type=password]{color:#eee;background:transparent}
+html[data-theme="dark"] #authBox .auth-row,html[data-theme="dark"] #authBox .auth-code-row{border-color:#333}
+html[data-theme="light"] #authBox{background:#fff}
+html[data-theme="light"] #authBox .card{background:#fff;color:#191919}
+html[data-theme="light"] #authBox h2,html[data-theme="light"] #authBox .auth-row>span,html[data-theme="light"] #authBox .auth-code-row>span{color:#191919}
+html[data-theme="light"] #authBox input[type=text],html[data-theme="light"] #authBox input[type=password]{color:#191919;background:transparent}
+html[data-theme="light"] #authBox .auth-row,html[data-theme="light"] #authBox .auth-code-row{border-color:#e5e5e5}
+html[data-theme="dark"] #admin{background:#111}
+html[data-theme="dark"] .adm-top,html[data-theme="dark"] .adm-nav,html[data-theme="dark"] .adm-card,html[data-theme="dark"] .adm-box{background:#1e1e1e;border-color:#333;color:#eee}
+html[data-theme="light"] #admin{background:#f5f5f5}
+html[data-theme="light"] .adm-top,html[data-theme="light"] .adm-nav,html[data-theme="light"] .adm-card,html[data-theme="light"] .adm-box{background:#fff;border-color:#e5e5e5;color:#191919}
+@media (min-width:900px){
+html[data-theme="dark"].desktop #qrLoginPanel{background:rgba(30,30,30,.94);border-color:#333;color:#eee}
+html[data-theme="dark"].desktop #authBox .card{background:rgba(17,17,17,.94);border-color:#333}
+html[data-theme="light"].desktop #qrLoginPanel{background:rgba(247,247,247,.94);border-color:#e5e5e5;color:#191919}
+html[data-theme="light"].desktop #authBox .card{background:rgba(255,255,255,.94);border-color:#e5e5e5}}
+#videoFeed{background:#000!important;color:#fff}
+
+/* ===== 微信式自定义弹窗 ===== */
+#wxDialog{position:fixed;inset:0;z-index:200;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.45);padding:28px}
+#wxDialog .wx-dlg-card{background:var(--surface);color:var(--text);border-radius:14px;width:100%;max-width:320px;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.3);animation:wxDlgIn .18s ease}
+@keyframes wxDlgIn{from{transform:scale(.92);opacity:0}to{transform:scale(1);opacity:1}}
+#wxDialog .wx-dlg-body{padding:24px 22px 18px;text-align:center}
+#wxDialog .wx-dlg-title{font-size:17px;font-weight:600;line-height:1.5;word-break:break-word;white-space:pre-line}
+#wxDialog .wx-dlg-input{width:100%;margin-top:14px;border:1px solid var(--border);border-radius:8px;padding:11px 12px;font-size:15px;background:var(--input);color:var(--text);outline:none;box-sizing:border-box}
+#wxDialog .wx-dlg-input:focus{border-color:#07c160}
+#wxDialog .wx-dlg-btns{display:flex;border-top:1px solid var(--border)}
+#wxDialog .wx-dlg-btns button{flex:1;background:none;border:0;border-radius:0;padding:15px 0;font-size:16px;color:var(--text);cursor:pointer}
+#wxDialog .wx-dlg-btns button+button{border-left:1px solid var(--border)}
+#wxDialog .wx-dlg-btns .wx-dlg-ok{color:#07c160;font-weight:600}
+#wxDialog .wx-dlg-btns .wx-dlg-danger{color:#fa5151;font-weight:600}
+#wxDialog .wx-dlg-btns button:active{background:var(--surface2)}
+
+/* ===== 底部标签栏（微信式：56px+安全区，图标26px，文字12px） ===== */
+html:not(.desktop) #tabbar{height:calc(56px + env(safe-area-inset-bottom));min-height:56px;
+padding:0 0 env(safe-area-inset-bottom);margin:0;background:#f7f7f7;
+border-top:1px solid #dcdcdc;box-shadow:none;align-items:stretch}
+html[data-theme="dark"]:not(.desktop) #tabbar{background:#191919;border-top-color:#2e2e2e}
+html:not(.desktop) .tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+gap:3px;padding:6px 0 5px;font-size:12px;line-height:1.2;font-weight:400;color:#7a7a7a;
+background:none;border:0;border-radius:0;box-shadow:none}
+html[data-theme="dark"]:not(.desktop) .tab{color:#8a8a8a}
+html:not(.desktop) .tab .ti{font-size:26px;line-height:1;filter:none;opacity:1;transform:none}
+html:not(.desktop) .tab .ti svg{width:26px;height:26px;display:block}
+html:not(.desktop) .tab.active{color:#07c160;background:none}
+html:not(.desktop) .tab.active .ti{filter:none;opacity:1;transform:none}
+html:not(.desktop) .tab .badge{top:4px;right:calc(50% - 26px)}
 </style><script>if(!/FeiliaoApp/.test(navigator.userAgent))document.documentElement.classList.add('desktop');</script></head><body>
 
 <header><div class="hrow">
@@ -1285,6 +1410,7 @@ html.desktop #authBox .card{border-color:#333}
 </div>
 
 
+<div id="wxDialog"><div class="wx-dlg-card"><div class="wx-dlg-body"><div class="wx-dlg-title" id="wxDlgTitle"></div><input class="wx-dlg-input" id="wxDlgInput" style="display:none"></div><div class="wx-dlg-btns"><button id="wxDlgCancel">取消</button><button id="wxDlgOk" class="wx-dlg-ok">确定</button></div></div></div>
 <div class="modal" id="authBox" style="display:flex;z-index:40"><div class="card nickcard">
 <div class="biglogo"><img src="/icon-192.png" alt="飞聊"></div><h2 id="authTitle">登录飞聊</h2><p class="hint" id="authHint">登录后开始聊天</p>
 <div class="auth-tabs">
@@ -1370,7 +1496,7 @@ html.desktop #authBox .card{border-color:#333}
 <button class="ghost" style="width:100%;margin-top:10px" onclick="setBg('')">恢复默认</button>
 <button class="ghost" style="width:100%;margin-top:8px" onclick="closeModal('bgBox')">关闭</button></div></div>
 <script>
-let nick='',avatar='',username='',token=localStorage.getItem('feiliaoToken')||'';
+let nick='',avatar='',username='',myEmail='',myPhone='',hasPassword=true,token=localStorage.getItem('feiliaoToken')||'';
 let room=localStorage.getItem('room')||'hall';
 let rooms=[{id:'hall',name:'大厅'}];
 let view='messages',conversations=[],contacts=[],onlineList=[],lastMsgSig='',announcement='';
@@ -1409,7 +1535,7 @@ async function maybeConfirmQrLogin(){
 if(!pendingQrLogin||!token||qrConfirming)return;
 const id=pendingQrLogin;pendingQrLogin='';qrConfirming=true;
 history.replaceState(null,'','/');
-if(confirm('确认在电脑端登录飞聊？\\n\\n确认后电脑端将以你的账号登录。')){
+if(await wxConfirm('确认在电脑端登录飞聊？\\n\\n确认后电脑端将以你的账号登录。')){
 try{const r=await fetch('/api/qr-login/confirm',{method:'POST',
 headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
 body:JSON.stringify({id})});
@@ -1423,13 +1549,45 @@ window.addEventListener('hashchange',()=>{if(/token=[A-Za-z0-9._-]+/.test(locati
 const COLORS=['#07c160','#fa9d3b','#10aeff','#f26d6d','#9b7ede','#e0a100'];
 const color=n=>COLORS[[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%COLORS.length];
 const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// 微信式自定义弹窗：alert 全站替换，confirm/prompt 用 Promise 版
+let wxDlgResolve=null,wxDlgQueue=[];
+function wxShowDlg(){const box=document.getElementById('wxDialog');
+if(!box||wxDlgResolve||!wxDlgQueue.length)return;
+const job=wxDlgQueue.shift();wxDlgResolve=job.resolve;
+document.getElementById('wxDlgTitle').textContent=job.text;
+const inp=document.getElementById('wxDlgInput');
+inp.style.display=job.kind==='prompt'?'block':'none';
+if(job.kind==='prompt')inp.value=job.def||'';
+const cancel=document.getElementById('wxDlgCancel');
+cancel.style.display=job.kind==='alert'?'none':'block';
+const ok=document.getElementById('wxDlgOk');
+ok.textContent=job.okText||'确定';
+ok.className=/删除|清空|退出|锁定|踢|覆盖|删群|删动态|删评论/.test(job.text)?'wx-dlg-danger':'wx-dlg-ok';
+box.style.display='flex';
+if(job.kind==='prompt')setTimeout(()=>{inp.focus();inp.select()},60)}
+function wxCloseDlg(val){const box=document.getElementById('wxDialog');
+if(box)box.style.display='none';
+const r=wxDlgResolve;wxDlgResolve=null;if(r)r(val);wxShowDlg()}
+function wxAlert(text){return new Promise(res=>{wxDlgQueue.push({kind:'alert',text:String(text),resolve:res});wxShowDlg()})}
+function wxConfirm(text,okText){return new Promise(res=>{wxDlgQueue.push({kind:'confirm',text:String(text),okText,resolve:res});wxShowDlg()})}
+function wxPrompt(text,def){return new Promise(res=>{wxDlgQueue.push({kind:'prompt',text:String(text),def:def||'',resolve:res});wxShowDlg()})}
+document.getElementById('wxDlgOk').onclick=()=>{
+const inp=document.getElementById('wxDlgInput');
+wxCloseDlg(inp.style.display!=='none'?inp.value:true)};
+document.getElementById('wxDlgCancel').onclick=()=>{
+const inp=document.getElementById('wxDlgInput');
+wxCloseDlg(inp.style.display!=='none'?null:false)};
+document.getElementById('wxDlgInput').addEventListener('keydown',e=>{
+if(e.key==='Enter')document.getElementById('wxDlgOk').click()});
+window.alert=function(t){wxAlert(t)};
+
 function closeModal(id){document.getElementById(id).style.display='none'}
 function openModal(id){document.getElementById(id).style.display='flex'}
 let authTab='login';
 let loginMethod='password';
 let siteCfg={};
 let captchaEnabled=true;
-let sliderChallenge='',sliderPendingEmail='',sliderDrag=null,sliderBusy=false;
+let sliderChallenge='',sliderPendingEmail='',sliderPendingCb=null,sliderDrag=null,sliderBusy=false;
 function setSliderPos(r){const track=document.getElementById('sliderTrack'),handle=document.getElementById('sliderHandle');
 const stage=document.getElementById('sliderStage'),piece=document.getElementById('sliderPiece');
 const maxT=Math.max(0,track.clientWidth-handle.clientWidth);
@@ -1443,7 +1601,7 @@ document.getElementById('sliderHandle').textContent='»';
 document.getElementById('sliderMsg').textContent='';
 try{const r=await fetch('/api/captcha/slider');const d=await r.json();
 if(d.enabled===false){captchaEnabled=false;closeModal('sliderBox');
-const email=sliderPendingEmail;sliderPendingEmail='';if(email)doSendEmailCode(email,'');return}
+const email=sliderPendingEmail,cb=sliderPendingCb;sliderPendingEmail='';sliderPendingCb=null;if(email)doSendEmailCode(email,'',cb);return}
 if(!d.challengeId)throw 0;
 sliderChallenge=d.challengeId;
 document.getElementById('sliderBg').src=d.image;
@@ -1452,9 +1610,9 @@ piece.src=d.piece;piece.style.width=(d.pieceWidth*100)+'%';
 piece.style.top=(d.pieceTop*100)+'%';
 requestAnimationFrame(()=>setSliderPos(0))}
 catch(e){document.getElementById('sliderMsg').textContent='验证图片加载失败，请关闭后重试'}}
-function openSlider(email){sliderPendingEmail=email;openModal('sliderBox');
+function openSlider(email,cb){sliderPendingEmail=email;sliderPendingCb=cb||null;openModal('sliderBox');
 requestAnimationFrame(loadSlider)}
-function closeSlider(){sliderPendingEmail='';sliderChallenge='';closeModal('sliderBox')}
+function closeSlider(){sliderPendingEmail='';sliderPendingCb=null;sliderChallenge='';closeModal('sliderBox')}
 async function verifySliderDrag(ratio,trackPts){if(sliderBusy)return;sliderBusy=true;
 try{const r=await fetch('/api/captcha/slider/verify',{method:'POST',
 headers:{'Content-Type':'application/json'},
@@ -1463,8 +1621,8 @@ const d=await r.json().catch(()=>({}));
 if(r.ok&&d.token){document.getElementById('sliderTrack').classList.add('ok');
 document.getElementById('sliderText').textContent='验证通过';
 document.getElementById('sliderHandle').textContent='✓';
-const email=sliderPendingEmail,token=d.token;sliderPendingEmail='';
-setTimeout(()=>{closeModal('sliderBox');doSendEmailCode(email,token)},380);return}
+const email=sliderPendingEmail,token=d.token,cb=sliderPendingCb;sliderPendingEmail='';sliderPendingCb=null;
+setTimeout(()=>{closeModal('sliderBox');doSendEmailCode(email,token,cb)},380);return}
 document.getElementById('sliderMsg').textContent=d.error||'验证失败，请重新拖动';
 const stage=document.getElementById('sliderStage');
 stage.classList.remove('slider-shake');void stage.offsetWidth;stage.classList.add('slider-shake');
@@ -1532,7 +1690,7 @@ document.getElementById('authTabLogin').className=m==='login'?'':'ghost';
 document.getElementById('authTabRegister').className=m==='register'?'':'ghost';
 document.getElementById('authAgree').style.display=m==='register'?'flex':'none';
 syncAuthCodeRow()}
-function setUser(u){username=u.username;nick=u.nick;avatar=u.avatar||'';
+function setUser(u){username=u.username;nick=u.nick;avatar=u.avatar||'';myEmail=u.email||'';myPhone=u.phone||'';
 localStorage.setItem('nick',nick);localStorage.setItem('avatar',avatar);
 closeModal('authBox');stopQrLogin();renderMe();renderHeaderSub();load();reportLocation();maybeConfirmQrLogin()}
 async function submitAuth(){if(authTab==='register'&&!document.getElementById('agreeCheck').checked)return alert('请先阅读并同意《服务条款》和《隐私政策》');
@@ -1567,11 +1725,12 @@ if(email.indexOf('@')<0)return alert('先在上面填邮箱，再点获取验证
 // 只在获取邮箱验证码时进行一次滑块验证，通过后自动发码
 if(captchaEnabled)return openSlider(email);
 doSendEmailCode(email,'')}
-async function doSendEmailCode(email,captchaToken){
+async function doSendEmailCode(email,captchaToken,cb){
 try{const r=await fetch('/api/email/code',{method:'POST',headers:{'Content-Type':'application/json'},
 body:JSON.stringify({email,captchaToken})});
 const d=await r.json().catch(()=>({}));
-if(r.ok){startCodeCountdown();document.getElementById('authCode').focus();
+if(r.ok){if(cb)cb();
+else{startCodeCountdown();document.getElementById('authCode').focus()}
 alert('验证码已发送到 '+email+'，请查收最新一封邮件，15分钟内有效')}
 else alert(d.error||'发送失败')}
 catch(e){alert('网络连接失败，请检查网络后重试')}}
@@ -1609,7 +1768,7 @@ catch(e){token='';localStorage.removeItem('feiliaoToken');
 const hint=document.getElementById('authHint');
 if(hint)hint.textContent='登录已过期，请重新登录';
 openModal('authBox');renderHeaderSub();startQrLogin(true)}}
-async function logout(){if(!confirm('退出登录？'))return;
+async function logout(){if(!await wxConfirm('退出登录？'))return;
 try{await fetch('/api/logout',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'})}catch(e){}
 token='';nick='';username='';localStorage.removeItem('feiliaoToken');openModal('authBox');startQrLogin(true)}
 document.getElementById('authPass').addEventListener('keydown',e=>{if(e.key==='Enter')submitAuth()});
@@ -1688,11 +1847,11 @@ return '<div class="conv" onclick="openChat(\\''+c.room.id+'\\')" oncontextmenu=
 (u?'<span class="badge">'+(u>99?'99+':u)+'</span>':'')+'</div>'}).join('');
 const tb=document.getElementById('tabBadge');
 tb.style.display=total?'inline-flex':'none';tb.textContent=total>99?'99+':total}
-function convMenu(e,id){e.preventDefault();
+async function convMenu(e,id){e.preventDefault();
 const pin=pinned[id],mu=muted[id];
-if(confirm((pin?'取消置顶':'置顶')+'这个会话？')){if(pin)delete pinned[id];else pinned[id]=1;
+if(await wxConfirm((pin?'取消置顶':'置顶')+'这个会话？')){if(pin)delete pinned[id];else pinned[id]=1;
 localStorage.setItem('pinned',JSON.stringify(pinned));renderConvs();return}
-if(confirm(mu?'取消免打扰？':'开启免打扰（不显示未读角标）？')){if(mu)delete muted[id];else muted[id]=1;
+if(await wxConfirm(mu?'取消免打扰？':'开启免打扰（不显示未读角标）？')){if(mu)delete muted[id];else muted[id]=1;
 localStorage.setItem('muted',JSON.stringify(muted));renderConvs()}}
 function renderContacts(){const box=document.getElementById('contactList');if(!box)return;
 const list=contacts.filter(c=>c.nick!==nick).slice().sort((a,b)=>a.nick.localeCompare(b.nick,'zh'));
@@ -1772,7 +1931,7 @@ const q=quoteMsg;clearQuote();
 await post('/api/send',{nick,avatar,room,type:'text',text:t,quote:q});load();}
 function clearQuote(){quoteMsg=null;document.getElementById('quoteBar').style.display='none'}
 document.getElementById('inp').addEventListener('keydown',e=>{if(e.key==='Enter'&&localStorage.getItem('enterSend')!=='0')send()});
-async function delMsg(id){if(!confirm('删除这条消息？'))return;await post('/api/delete',{id,nick});load();}
+async function delMsg(id){if(!await wxConfirm('删除这条消息？'))return;await post('/api/delete',{id,nick});load();}
 function copyUrl(){navigator.clipboard.writeText(location.href).then(()=>alert('网址已复制：'+location.href))}
 let deferredInstall=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e});
@@ -1859,8 +2018,8 @@ function startCallTimer(){if(callTimer)return;callSecs=0;
 callUI('通话中 · '+callPeer+' · 0:00','<button class="danger" onclick="endCall(true)">挂断</button>');
 callTimer=setInterval(()=>{callSecs++;const m=Math.floor(callSecs/60),s=('0'+callSecs%60).slice(-2);
 document.getElementById('callState').textContent='通话中 · '+callPeer+' · '+m+':'+s},1000)}
-async function startCallPrompt(){const to=(prompt('输入对方昵称（对方要同时打开飞聊）')||'').trim();if(!to)return;
-startCall(to,confirm('打视频电话？点「取消」则打语音电话'))}
+async function startCallPrompt(){const to=(await wxPrompt('输入对方昵称（对方要同时打开飞聊）')||'').trim();if(!to)return;
+startCall(to,await wxConfirm('打视频电话？点「取消」则打语音电话'))}
 async function startCall(to,video){if(to===nick)return alert('不能给自己打电话');
 callPeer=to;callVideo=!!video;
 callUI('正在呼叫 '+to+' …','<button class="danger" onclick="endCall(true)">取消</button>');
@@ -1907,7 +2066,7 @@ const data=await fileToDataUrl(f);
 await post('/api/send',{nick,avatar,room,type:'file',media:data,fileName:f.name});load();});
 async function sendSticker(){closeModal('moreBox');
 const list=['😀','😂','🥰','😎','🤔','👍','❤️','🎉','🐼','🔥'];
-const pick=prompt('选个大表情发送：\\n'+list.map((e,i)=>(i+1)+'. '+e).join('  '),'1');
+const pick=await wxPrompt('选个大表情发送：\\n'+list.map((e,i)=>(i+1)+'. '+e).join('  '),'1');
 const idx=parseInt(pick)-1;if(isNaN(idx)||!list[idx])return;
 await post('/api/send',{nick,avatar,room,type:'sticker',text:list[idx]});load()}
 function sendLocation(){closeModal('moreBox');
@@ -1916,16 +2075,16 @@ navigator.geolocation.getCurrentPosition(async pos=>{
 await post('/api/send',{nick,avatar,room,type:'location',lat:pos.coords.latitude,lng:pos.coords.longitude,text:'我的位置'});load();
 },()=>alert('定位失败，请允许浏览器获取位置'))}
 async function sendRedpacket(){closeModal('moreBox');
-const amt=parseFloat(prompt('趣味红包金额（虚拟，不涉及真钱）','8.88'));
+const amt=parseFloat(await wxPrompt('趣味红包金额（虚拟，不涉及真钱）','8.88'));
 if(!amt||amt<=0)return;
-const note=prompt('祝福语','恭喜发财')||'恭喜发财';
+const note=await wxPrompt('祝福语','恭喜发财')||'恭喜发财';
 await post('/api/send',{nick,avatar,room,type:'redpacket',amount:amt,note});load()}
 async function claimRedpacket(id){const d=await post('/api/redpacket',{id,nick});
 if(d.ok){alert('🧧 领取成功 ¥'+Number(d.amount).toFixed(2)+'（趣味红包，不涉及真钱）');lastMsgSig='';load()}}
-function mentionPrompt(){closeModal('moreBox');
+async function mentionPrompt(){closeModal('moreBox');
 const others=contacts.filter(c=>c.nick!==nick).map(c=>c.nick);
 if(!others.length)return alert('还没有其他成员');
-const who=prompt('提及谁？输入昵称：\\n'+others.join('、'),others[0]);
+const who=await wxPrompt('提及谁？输入昵称：\\n'+others.join('、'),others[0]);
 if(!who)return;const i=document.getElementById('inp');i.value+='@'+who+' ';i.focus()}
 // 长按菜单
 function openMsgMenu(id){const m=currentMsgs.find(x=>x.id===id);if(!m)return;menuMsg=m;
@@ -1945,7 +2104,7 @@ document.getElementById('quoteBar').style.display='flex';closeModal('msgMenuBox'
 document.getElementById('inp').focus()}
 async function menuForward(){closeModal('msgMenuBox');
 const targets=conversations.map(c=>roomTitle(c.room));
-const pick=prompt('转发到哪个会话？输入序号：\\n'+targets.map((t,i)=>(i+1)+'. '+t).join('\\n'),'1');
+const pick=await wxPrompt('转发到哪个会话？输入序号：\\n'+targets.map((t,i)=>(i+1)+'. '+t).join('\\n'),'1');
 const idx=parseInt(pick)-1;if(isNaN(idx)||!conversations[idx])return;
 const target=conversations[idx].room.id;const m=menuMsg;
 if(m.type==='text'||m.type==='sticker')await post('/api/send',{nick,avatar,room:target,type:m.type,text:m.text});
@@ -1996,9 +2155,9 @@ if(!text&&!media)return alert('写点什么或选张图');
 const d=await post('/api/moments',{nick,avatar,text,media});
 if(d.ok){document.getElementById('momentText').value='';document.getElementById('momentImg').value='';loadMoments()}}
 async function likeMoment(id){await post('/api/moments',{action:'like',id,nick});loadMoments()}
-async function commentMoment(id){const t=prompt('写评论');if(!t)return;
+async function commentMoment(id){const t=await wxPrompt('写评论');if(!t)return;
 await post('/api/moments',{action:'comment',id,nick,text:t});loadMoments()}
-async function deleteMoment(id){if(!confirm('删除这条动态？'))return;
+async function deleteMoment(id){if(!await wxConfirm('删除这条动态？'))return;
 await post('/api/moments',{action:'delete',id,nick});loadMoments()}
 
 // 视频号
@@ -2017,22 +2176,33 @@ if(vid&&!vid.paused){vid.muted=false;vid.volume=1;vid.play().catch(()=>{})}}
 function bindVfUnlock(){const box=document.getElementById('vfList');if(!box||box.dataset.unlock)return;
 box.dataset.unlock='1';
 ['pointerdown','touchstart','wheel'].forEach(ev=>box.addEventListener(ev,unlockVfSound,{passive:true}))}
-function biliCoverHtml(v){return '<div class="vf-cover" onclick="playBili(this,\\''+esc(v.bvid)+'\\')">'
-+(v.cover?'<img src="'+esc(v.cover)+'" alt="" referrerpolicy="no-referrer" onerror="this.remove()">':'')
-+'<div class="vf-playbtn">▶</div>'
-+'<div class="vf-covertitle">'+esc(v.text||'B站视频')+'</div>'
-+'<div class="vf-coverhint">点一下播放 · B站视频</div></div>'}
-function playBili(el,bvid){unlockVfSound();const wrap=el.parentNode;if(!wrap||wrap.querySelector('iframe'))return;
-wrap.innerHTML='<iframe src="https://player.bilibili.com/player.html?bvid='+encodeURIComponent(bvid)
-+'&autoplay=1&danmaku=0&high_quality=1&as_wide=1" allowfullscreen '
-+'referrerpolicy="no-referrer-when-downgrade" allow="autoplay; fullscreen; encrypted-media; picture-in-picture"></iframe>'
+function biliCoverHtml(v){return '<div class="vf-cover" data-bvid="'+esc(v.bvid)+'" '
++'style="position:absolute;inset:0;width:100%;height:100%;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff;text-align:center;padding:24px;box-sizing:border-box;cursor:pointer;background:linear-gradient(160deg,#fb7299,#7b4dff 60%,#1a1a2e)" '
++'onclick="playBili(this,\\''+esc(v.bvid)+'\\')">'
++(v.cover?'<img src="'+esc(v.cover)+'" alt="" referrerpolicy="no-referrer" onerror="this.remove()" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.85">':'')
++'<div class="vf-playbtn" style="position:relative;z-index:6;width:76px;height:76px;border-radius:50%;background:rgba(251,114,153,.95);display:flex;align-items:center;justify-content:center;font-size:32px;padding-left:6px;color:#fff;box-shadow:0 6px 24px rgba(0,0,0,.45)">▶</div>'
++'<div class="vf-covertitle" style="position:relative;z-index:6;font-size:16px;font-weight:600;line-height:1.5;max-width:88%;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.6)">'+esc(v.text||'B站视频')+'</div>'
++'<div class="vf-coverhint" style="position:relative;z-index:6;font-size:13px;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.6)">点一下播放 · B站视频</div></div>'}
+async function playBili(el,bvid){unlockVfSound();const wrap=el.parentNode;
+if(!wrap||wrap.dataset.loading||wrap.querySelector('video'))return;
+wrap.dataset.loading='1';
+const hint=el.querySelector('.vf-coverhint');if(hint)hint.textContent='加载中…';
+try{const r=await fetch('/api/bili-play?bvid='+encodeURIComponent(bvid),
+{headers:{Authorization:'Bearer '+token}});
+const d=await r.json().catch(()=>({}));
+if(!r.ok||!d.url)throw 0;
+if(!wrap.isConnected)return;
+wrap.innerHTML='<video src="'+esc(d.url)+'&token='+encodeURIComponent(token)
++'" autoplay controls playsinline preload="auto" style="width:100%;height:100%;object-fit:contain;background:#000"></video>'
 +'<div class="vf-bili-fallback"><a href="https://www.bilibili.com/video/'+encodeURIComponent(bvid)
-+'" target="_blank" rel="noopener">加载慢，点这里去B站看 ↗</a></div>';
-const frame=wrap.querySelector('iframe');let loaded=false;
-frame.onload=()=>{loaded=true};
-setTimeout(()=>{if(!loaded&&wrap.isConnected){const f=wrap.querySelector('.vf-bili-fallback');
-if(f)f.style.display='block'}},8000);
-}
++'" target="_blank" rel="noopener">播放不了，点这里去B站看 ↗</a></div>';
+const vid=wrap.querySelector('video');
+vid.muted=false;vid.volume=1;
+vid.play().catch(()=>{vid.muted=true;vid.play().catch(()=>{})});
+vid.onerror=()=>{const f=wrap.querySelector('.vf-bili-fallback');if(f)f.style.display='block'}}
+catch(e){delete wrap.dataset.loading;
+if(hint)hint.innerHTML='加载失败，<a href="https://www.bilibili.com/video/'+encodeURIComponent(bvid)
++'" target="_blank" rel="noopener" style="color:#fff;text-decoration:underline">点这里去B站看 ↗</a>'}}
 async function openVideoFeed(){document.getElementById('videoFeed').style.display='flex';bindVfUnlock();await loadVideos()}
 function openVideoFeedWith(list){vfVideos=list;vfQuery='';vfSearchPn=1;syncVfSearchUi();
 const inp=document.getElementById('vfSearchInp');if(inp)inp.value='';
@@ -2066,7 +2236,7 @@ if(!vfVideos.length){box.innerHTML=vfQuery
 +'<button onclick="clearVfSearch()">回热门流</button></div>'
 :'<div class="vf-empty">🎬<br>还没有视频<br>发布第一个视频，让朋友刷到你<button onclick="openVfPublish()">发布视频</button></div>';return}
 box.innerHTML=vfVideos.map(v=>'<div class="vf-item" data-id="'+v.id+'">'
-+(v.type==='bilibili'?'<div class="vf-bili-wrap">'+biliCoverHtml(v)+'</div>':'<video src="'+esc(v.url)+'" loop autoplay playsinline preload="auto" onclick="toggleVfPlay(this)"></video>')
++(v.type==='bilibili'?'<div class="vf-bili-wrap" data-bvid="'+esc(v.bvid)+'" style="position:absolute;inset:0;width:100%;height:100%;z-index:1;background:linear-gradient(160deg,#fb7299,#7b4dff 60%,#1a1a2e)">'+biliCoverHtml(v)+'</div>':'<video src="'+esc(v.url)+'" loop autoplay playsinline preload="auto" onclick="toggleVfPlay(this)"></video>')
 +'<div class="vf-info"><div class="vf-author">'+avHtml(v)+'<span>'+esc(v.nick)+'</span></div>'
 +(v.text?'<div class="vf-text">'+esc(v.text)+'</div>':'')
 +(v.play?'<div class="vf-play">▶ '+(v.play>=10000?(v.play/10000).toFixed(1)+'万':v.play)+' 播放</div>':'')+'</div>'
@@ -2081,12 +2251,15 @@ function observeVfVideos(){if(vfObserver)vfObserver.disconnect();
 vfObserver=new IntersectionObserver(es=>{es.forEach(en=>{const vid=en.target.querySelector('video');
 const frame=en.target.querySelector('iframe');
 if(en.intersectionRatio>=0.6){vfCurrentId=en.target.dataset.id;
-if(vid){vid.muted=false;vid.volume=1;
+const cover=en.target.querySelector('.vf-cover');
+if(cover&&cover.dataset.bvid)playBili(cover,cover.dataset.bvid);
+else if(vid){vid.muted=false;vid.volume=1;
 vid.play().catch(()=>{vid.muted=true;vid.play().catch(()=>{})})}}
 else{if(vid)vid.pause();
-if(frame){const wrap=en.target.querySelector('.vf-bili-wrap');
+const wrap=en.target.querySelector('.vf-bili-wrap');
+if(wrap&&(frame||wrap.querySelector('video'))){
 const v=vfVideos.find(x=>x.id===en.target.dataset.id);
-if(wrap&&v)wrap.innerHTML=biliCoverHtml(v)}}})},{root:document.getElementById('vfList'),threshold:[0.6]});
+if(v){delete wrap.dataset.loading;wrap.innerHTML=biliCoverHtml(v)}}}})},{root:document.getElementById('vfList'),threshold:[0.6]});
 document.querySelectorAll('#vfList .vf-item').forEach(el=>vfObserver.observe(el))}
 function toggleVfPlay(vid){unlockVfSound();if(vid.paused){vid.muted=false;vid.volume=1;vid.play().catch(()=>{vid.muted=true;vid.play().catch(()=>{})})}else vid.pause()}
 async function likeVideo(id){const d=await post('/api/videos',{action:'like',id});
@@ -2111,7 +2284,7 @@ const d=await post('/api/videos',{action:'comment',id:vfCurrentId,text:t});
 if(!d.ok){inp.value=t;return}
 const v=vfVideos.find(x=>x.id===vfCurrentId);if(v)v.comments=d.comments||[];
 renderVfComments()}
-async function deleteVideo(id){if(!confirm('删除这个视频？'))return;
+async function deleteVideo(id){if(!await wxConfirm('删除这个视频？'))return;
 const d=await post('/api/videos',{action:'delete',id});if(d.ok)loadVideos()}
 function shareVideo(){const link='https://lh8.cc.cd';
 if(navigator.share){navigator.share({title:'飞聊视频号',text:'来飞聊刷视频',url:link}).catch(()=>{})}
@@ -2213,9 +2386,9 @@ document.getElementById('admUserList').innerHTML=list.map(u=>
 '<button class="adm-btn '+(u.banned?'':'danger')+'" onclick="admBanUser(\\''+esc(u.username)+'\\','+(u.banned?'false':'true')+')">'+(u.banned?'解封':'封禁')+'</button>'+
 '<button class="adm-btn danger" onclick="admDelUser(\\''+esc(u.username)+'\\',\\''+esc(u.nick)+'\\')">删除</button></div>').join('')||'<p class="adm-sub">没有匹配的用户</p>'}
 async function admBanUser(u,ban){await adminApi(ban?'banAccount':'unbanAccount',{username:u});renderAdmin()}
-async function admDelUser(u,nick){if(!confirm('确定删除账号「'+nick+'」？该用户将无法登录（历史消息保留）。'))return;
+async function admDelUser(u,nick){if(!await wxConfirm('确定删除账号「'+nick+'」？该用户将无法登录（历史消息保留）。'))return;
 await adminApi('deleteAccount',{username:u});renderAdmin()}
-async function admResetNick(u){const n=prompt('输入新昵称');if(!n)return;
+async function admResetNick(u){const n=await wxPrompt('输入新昵称');if(!n)return;
 const d=await adminApi('resetNick',{username:u,nick:n.trim()});if(d.ok)renderAdmin()}
 async function admBanNick(){const n=document.getElementById('banInp').value.trim();if(!n)return;
 await adminApi('ban',{nick:n});renderAdmin()}
@@ -2235,11 +2408,11 @@ document.getElementById('admMsgList').innerHTML=list.map(m=>
 '<div class="adm-row"><div class="grow"><b>'+esc(m.nick)+'</b> <span class="adm-tag grey">'+esc(m.roomName)+'</span><br>'+esc(m.text)+
 '<br><span class="adm-sub">'+admTime(m.ts)+'</span></div>'+
 '<button class="adm-btn danger" onclick="admDelMsg('+m.id+')">删除</button></div>').join('')||'<p class="adm-sub">没有匹配的消息</p>'}
-async function admDelMsg(id){if(!confirm('删除这条消息？'))return;await adminApi('delete',{id});renderAdmin()}
+async function admDelMsg(id){if(!await wxConfirm('删除这条消息？'))return;await adminApi('delete',{id});renderAdmin()}
 async function admClearRoom(){const sel=document.getElementById('admClearRoom');
-if(!confirm('确定清空「'+sel.options[sel.selectedIndex].text+'」的全部消息？'))return;
+if(!await wxConfirm('确定清空「'+sel.options[sel.selectedIndex].text+'」的全部消息？'))return;
 await adminApi('clearRoom',{room:sel.value});renderAdmin()}
-async function admClearAll(){if(!confirm('确定清空全部消息？'))return;await adminApi('clear');renderAdmin()}
+async function admClearAll(){if(!await wxConfirm('确定清空全部消息？'))return;await adminApi('clear');renderAdmin()}
 async function admRooms(box){const d=await adminApi('rooms');if(!d.ok)return;
 box.innerHTML='<div class="adm-box"><h3>群聊管理（'+d.rooms.length+'）</h3>'+d.rooms.map(r=>
 '<div class="adm-row"><div class="grow"><b>'+esc(r.name)+'</b> '+(r.type==='dm'?'<span class="adm-tag grey">私聊</span>':'')+
@@ -2248,11 +2421,11 @@ box.innerHTML='<div class="adm-box"><h3>群聊管理（'+d.rooms.length+'）</h3
 '<button class="adm-btn ghost" onclick="admClearRoomById(\\''+esc(r.id)+'\\',\\''+esc(r.name)+'\\')">清空消息</button>'+
 (r.id!=='hall'?'<button class="adm-btn danger" onclick="admDelRoom(\\''+esc(r.id)+'\\',\\''+esc(r.name)+'\\')">删群</button>':'')+
 '</div>').join('')+'</div>'}
-async function admRenameRoom(id,old){const n=prompt('新群名',old);if(!n)return;
+async function admRenameRoom(id,old){const n=await wxPrompt('新群名',old);if(!n)return;
 const d=await adminApi('renameRoom',{room:id,name:n.trim()});if(d.ok)renderAdmin()}
-async function admClearRoomById(id,name){if(!confirm('确定清空「'+name+'」的全部消息？'))return;
+async function admClearRoomById(id,name){if(!await wxConfirm('确定清空「'+name+'」的全部消息？'))return;
 await adminApi('clearRoom',{room:id});renderAdmin()}
-async function admDelRoom(id,name){if(!confirm('确定删除群「'+name+'」？群内消息一并删除。'))return;
+async function admDelRoom(id,name){if(!await wxConfirm('确定删除群「'+name+'」？群内消息一并删除。'))return;
 await adminApi('deleteRoom',{room:id});renderAdmin()}
 async function admMoments(box){const d=await adminApi('moments');if(!d.ok)return;
 box.innerHTML='<div class="adm-box"><h3>朋友圈管理（'+d.moments.length+'）</h3>'+(d.moments.map(mo=>
@@ -2260,8 +2433,8 @@ box.innerHTML='<div class="adm-box"><h3>朋友圈管理（'+d.moments.length+'�
 esc(mo.text||'[图片]')+(mo.comments||[]).map((c,i)=>
 '<br><span class="adm-sub">💬 '+esc(c.nick)+'：'+esc(c.text)+' <a href="#" onclick="admDelComment('+mo.id+','+i+');return false">删评论</a></span>').join('')+
 '</div><button class="adm-btn danger" onclick="admDelMoment('+mo.id+')">删动态</button></div>').join('')||'<p class="adm-sub">暂无动态</p>')+'</div>'}
-async function admDelMoment(id){if(!confirm('删除这条动态？'))return;await adminApi('deleteMoment',{id});renderAdmin()}
-async function admDelComment(id,idx){if(!confirm('删除这条评论？'))return;await adminApi('deleteComment',{id,index:idx});renderAdmin()}
+async function admDelMoment(id){if(!await wxConfirm('删除这条动态？'))return;await adminApi('deleteMoment',{id});renderAdmin()}
+async function admDelComment(id,idx){if(!await wxConfirm('删除这条评论？'))return;await adminApi('deleteComment',{id,index:idx});renderAdmin()}
 async function admAnnounce(box){const d=await adminApi('settings');if(!d.ok)return;
 box.innerHTML='<div class="adm-box"><h3>公告管理</h3>'+
 '<p class="adm-sub">当前公告：'+(esc(d.announcement)||'（无）')+'</p>'+
@@ -2288,7 +2461,7 @@ admSwitch('maintenance',st.maintenance,'维护模式','打开后普通用户看�
 '<div class="adm-box"><h3>修改管理员密码</h3>'+
 '<input class="adm-search" id="pwInp" type="password" placeholder="新密码">'+
 '<button class="adm-btn" onclick="admSetPw()">修改密码</button></div>'}
-async function admToggle(key,on){if(key==='maintenance'&&on&&!confirm('打开维护模式后普通用户将不能聊天，确定？'))return;
+async function admToggle(key,on){if(key==='maintenance'&&on&&!await wxConfirm('打开维护模式后普通用户将不能聊天，确定？'))return;
 const d=await adminApi('setSettings',{key,value:on});if(d.ok){renderAdmin();loadAuthConfig()}}
 async function admSetSiteName(){const n=document.getElementById('siteNameInp').value.trim();if(!n)return;
 const d=await adminApi('setSettings',{key:'siteName',value:n});if(d.ok){alert('已保存');loadAuthConfig();renderAdmin()}}
@@ -2308,8 +2481,8 @@ a.download='feiliao-backup-'+new Date().toISOString().slice(0,10)+'.json';a.clic
 setTimeout(()=>URL.revokeObjectURL(a.href),3000);alert('已导出')}
 async function admImport(){const f=document.getElementById('admImportFile').files[0];
 if(!f)return alert('先选择要导入的 JSON 文件');
-if(!confirm('确定导入并覆盖现有全部数据？此操作不可撤销！'))return;
-if(!confirm('再次确认：现有用户、消息将被文件内容替换。'))return;
+if(!await wxConfirm('确定导入并覆盖现有全部数据？此操作不可撤销！'))return;
+if(!await wxConfirm('再次确认：现有用户、消息将被文件内容替换。'))return;
 let data;try{data=JSON.parse(await f.text())}catch(e){return alert('文件不是有效的 JSON')}
 const d=await adminApi('import',{data});
 if(d.ok){alert('导入恢复成功');loadAuthConfig();renderAdmin()}}
@@ -2522,12 +2695,12 @@ function closeScan(){cancelAnimationFrame(scanRAF);
 if(scanStream){scanStream.getTracks().forEach(t=>t.stop());scanStream=null}
 const v=document.getElementById('scanVideo');if(v)v.srcObject=null;
 document.getElementById('scanBox').style.display='none'}
-function handleScanResult(text){closeScan();text=String(text||'').trim();if(!text)return;
+async function handleScanResult(text){closeScan();text=String(text||'').trim();if(!text)return;
 const qm=text.match(/[?&]qrlogin=([a-f0-9]{32})/i);
 if(qm){pendingQrLogin=qm[1];
 if(token)maybeConfirmQrLogin();
 else{openModal('authBox');alert('请先登录，登录后会自动确认电脑端登录')}return}
-if(/^https?:\\/\\//i.test(text)){if(confirm('扫到链接：\\n'+text+'\\n\\n打开这个链接？'))location.href=text}
+if(/^https?:\\/\\//i.test(text)){if(await wxConfirm('扫到链接：\\n'+text+'\\n\\n打开这个链接？'))location.href=text}
 else alert('扫到内容：\\n'+text)}
 async function scanFromFile(inp){const f=inp.files[0];inp.value='';if(!f)return;
 if(!('BarcodeDetector' in window)){alert('当前浏览器不支持识别二维码图片，请手动粘贴链接');return}
@@ -2535,7 +2708,7 @@ try{const bmp=await createImageBitmap(f);const det=new BarcodeDetector({formats:
 const codes=await det.detect(bmp);
 if(codes&&codes.length)handleScanResult(codes[0].rawValue);else alert('图片里没识别到二维码')}
 catch(e){alert('识别失败，换张清晰的二维码图片试试')}}
-function scanManual(){const t=prompt('粘贴链接或二维码内容');if(t)handleScanResult(t)}
+async function scanManual(){const t=await wxPrompt('粘贴链接或二维码内容');if(t)handleScanResult(t)}
 // 小程序
 function openMini(){openSubPage('小程序',box=>{
 box.innerHTML='<div class="mini-sec">我的小程序</div><div class="mini-grid">'
@@ -2593,23 +2766,32 @@ function openMyQr(){openSubPage('我的二维码',box=>{
 box.innerHTML='<div class="qrgen"><div style="display:flex;gap:12px;align-items:center;text-align:left;margin-bottom:8px">'+avHtml({nick:nick||'?',avatar:avatar})+'<div><b style="font-size:18px">'+esc(nick)+'</b><div class="hint">飞聊号：'+esc(username||'—')+'</div></div></div>'
 +'<img alt="我的二维码" src="https://api.qrserver.com/v1/create-qr-code/?size=480x480&margin=12&data='+encodeURIComponent('https://lh8.cc.cd')+'" onerror="this.outerHTML=\\'<p class=hint>二维码加载失败，请检查网络</p>\\'">'
 +'<p class="hint">扫一扫上面的二维码，打开飞聊加我聊天</p></div>'})}
-function setStatus(){const cur=localStorage.getItem('feiliaoStatus')||'';
-const s=prompt('设置状态（如：在忙、摸鱼中）',cur);if(s===null)return;
+async function setStatus(){const cur=localStorage.getItem('feiliaoStatus')||'';
+const s=await wxPrompt('设置状态（如：在忙、摸鱼中）',cur);if(s===null)return;
 localStorage.setItem('feiliaoStatus',s.trim().slice(0,20));renderMe()}
 // 设置
 function wxToggle(key,def){const on=localStorage.getItem(key)===null?def:localStorage.getItem(key)==='1';
 return '<button class="wx-toggle '+(on?'on':'')+'" onclick="toggleSetting(\\''+key+'\\',this)"></button>'}
 function toggleSetting(key,el){const on=!el.classList.contains('on');
 el.classList.toggle('on',on);localStorage.setItem(key,on?'1':'0');applySettings();
-if(key==='locShare'){if(on){locDenied=false;reportLocation(true)}
+if(key==='locShare'){myPrivacy.locShare=on;
+if(token)accountApi('privacy',{locShare:on}).catch(()=>{});
+if(on){locDenied=false;reportLocation(true)}
 else if(token){fetch('/api/location',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({clear:true})}).catch(()=>{})}}}
-function applySettings(){const theme=localStorage.getItem('themeMode')||'follow';
-document.body.classList.toggle('forcedark',theme==='dark');
-document.body.classList.toggle('forcelight',theme==='light');
+function effectiveTheme(){const m=localStorage.getItem('themeMode')||'follow';
+return m==='dark'?'dark':m==='light'?'light':
+(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}
+function applySettings(){document.documentElement.dataset.theme=effectiveTheme();
 document.body.classList.toggle('bigfont',localStorage.getItem('bigFont')==='1')}
-function setThemeMode(){const cur=localStorage.getItem('themeMode')||'follow';
-const next=cur==='follow'?'dark':cur==='dark'?'light':'follow';
-localStorage.setItem('themeMode',next);applySettings();openSettingsRefresh()}
+try{window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{
+if((localStorage.getItem('themeMode')||'follow')==='follow')applySettings()})}catch(e){}
+function setThemeMode(mode){localStorage.setItem('themeMode',mode);applySettings();navBack();openSettingsRefresh()}
+function openThemeMode(){const cur=localStorage.getItem('themeMode')||'follow';
+const opt=(v,t)=>'<div class="wx-row" onclick="setThemeMode(\\''+v+'\\')"><span class="wx-label">'+t+'</span>'
++(cur===v?'<span style="color:#07c160;font-weight:700">✓</span>':'')+'</div>';
+openSubPage('深色模式',box=>{box.innerHTML='<div class="wx-group" style="margin-top:8px">'
++opt('follow','跟随系统')+opt('light','浅色')+opt('dark','深色')+'</div>'
++'<p class="hint" style="padding:4px 16px">跟随系统时，手机开深色模式飞聊自动变深色。</p>'})}
 
 // 登录设备管理 / 锁定网页端
 async function openDevices(){openSubPage('登录设备管理',async box=>{
@@ -2629,13 +2811,13 @@ h+='<div class="wx-row" style="align-items:flex-start"><span class="wx-label" st
 h+='</div><div style="padding:18px 16px"><button style="width:100%;padding:14px;background:#fa5151" onclick="lockWeb()">锁定网页端（踢掉所有网页登录）</button>'
 +'<p class="hint" style="text-align:center;margin-top:12px;line-height:1.7">锁定后，电脑/浏览器上的飞聊会立即退出，<br>需要重新扫码或输密码登录。</p></div>';
 box.innerHTML=h}catch(e){box.innerHTML='<div class="sub-empty">加载失败，请重试</div>'}})}
-async function lockWeb(){if(!confirm('锁定网页端？\\n\\n所有网页端登录会被踢掉，需要重新登录。'))return;
+async function lockWeb(){if(!await wxConfirm('锁定网页端？\\n\\n所有网页端登录会被踢掉，需要重新登录。'))return;
 try{const r=await fetch('/api/sessions/lock-web',{method:'POST',
 headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}'});
 const d=await r.json().catch(()=>({}));
 alert(r.ok?('已锁定网页端，踢掉了 '+(d.kicked||0)+' 个网页登录'):'锁定失败，请重试');
 if(r.ok)openDevices()}catch(e){alert('网络连接失败')}}
-async function kickDevice(id){if(!confirm('退出该设备？'))return;
+async function kickDevice(id){if(!await wxConfirm('退出该设备？'))return;
 try{const r=await fetch('/api/sessions/kick',{method:'POST',
 headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
 body:JSON.stringify({id})});
@@ -2647,9 +2829,8 @@ function renderSettings(box){const theme=localStorage.getItem('themeMode')||'fol
 const themeTxt={follow:'跟随系统',dark:'深色',light:'浅色'}[theme];
 box.innerHTML=
 '<div class="wx-group" style="margin-top:8px">'
-+wxRow(ICO.person,'#07c160','账号与安全',"openProfile()",esc(username||''))
++wxRow(ICO.person,'#07c160','账号与安全',"openAccountSecurity()",esc(username||''))
 +wxRow(ICO.qr,'#576b95','我的二维码',"openMyQr()")
-+wxRow(ICO.admin,'#576b95','登录设备管理',"openDevices()")
 +'</div>'
 +'<div class="wx-group">'
 +'<div class="wx-row"><span class="wx-label">新消息通知</span>'+wxToggle('notifyMsg',true)+'</div>'
@@ -2660,7 +2841,7 @@ box.innerHTML=
 +'<div class="wx-row"><span class="wx-label">回车发送消息</span>'+wxToggle('enterSend',true)+'</div>'
 +'</div>'
 +'<div class="wx-group">'
-+'<div class="wx-row" onclick="setThemeMode()"><span class="wx-label">深色模式</span><span class="wx-val">'+themeTxt+'</span><span class="wx-arrow">›</span></div>'
++'<div class="wx-row" onclick="openThemeMode()"><span class="wx-label">深色模式</span><span class="wx-val">'+themeTxt+'</span><span class="wx-arrow">›</span></div>'
 +'<div class="wx-row"><span class="wx-label">大字体</span>'+wxToggle('bigFont',false)+'</div>'
 +'</div>'
 +'<div class="wx-group">'
@@ -2672,10 +2853,119 @@ box.innerHTML=
 +wxRow(ICO.admin,'#888888','管理员后台',"openAdmin()")
 +'</div>'
 +'<div class="wx-group">'
-+wxRow(ICO.service,'#07c160','隐私',"placeholderPage('隐私','🔒','你的聊天记录只保存在飞聊服务器。<br>位置共享可在上方关闭，关闭后管理员看不到你的位置。')")
++wxRow(ICO.service,'#07c160','隐私',"openPrivacy()")
 +wxRow(ICO.emoji,'#fa9d3b','关于飞聊',"openAbout()",'版本 1.0.3')
 +'</div>'
 +'<div class="set-logout" onclick="logout()">退出登录</div>'}
+
+// 账号与安全
+async function accountApi(action,data){const r=await fetch('/api/account/'+action,{method:'POST',
+headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+body:JSON.stringify(data||{})});const d=await r.json().catch(()=>({}));
+if(!r.ok)throw new Error(d.error||'操作失败');return d}
+function maskPhone(v){return v&&v.length>=7?v.slice(0,3)+'****'+v.slice(-4):v}
+function openAccountSecurity(){openSubPage('账号与安全',async box=>{
+box.innerHTML='<div class="sub-empty">加载中…</div>';
+try{const r=await fetch('/api/account/info',{headers:{Authorization:'Bearer '+token}});
+const d=await r.json();if(r.ok){myEmail=d.user.email||'';myPhone=d.user.phone||'';hasPassword=!!d.hasPassword}}catch(e){}
+box.innerHTML='<div class="wx-group" style="margin-top:8px">'
++'<div class="wx-row"><span class="wx-label">飞聊号</span><span class="wx-val">'+esc(username||'—')+'</span></div>'
++wxRow(ICO.person,'#07c160','头像和昵称',"openProfile()",esc(nick||''))
++wxRow(ICO.phone,'#10aeff',myPhone?'手机号':'绑定手机号',"openBindPhone()",myPhone?esc(maskPhone(myPhone)):'未绑定')
++wxRow(ICO.link,'#576b95',myEmail?'邮箱':'绑定邮箱',"openBindEmail()",myEmail?esc(myEmail):'未绑定')
++'</div><div class="wx-group">'
++wxRow(ICO.admin,'#fa9d3b',hasPassword?'修改密码':'设置密码',"openChangePassword()")
++wxRow(ICO.admin,'#576b95','登录设备管理',"openDevices()")
++'</div><div class="wx-group">'
++'<div class="wx-row" onclick="deleteAccount()"><span class="wx-label" style="color:#fa5151">注销账号</span><span class="wx-arrow">›</span></div>'
++'</div><p class="hint" style="padding:4px 16px">绑定手机号/邮箱后可用它们登录。改密码后其他设备会被踢下线。</p>'})}
+function acctForm(title,fields,btn,fn){openSubPage(title,box=>{
+box.innerHTML='<div class="wx-group" style="margin-top:8px;padding:6px 16px 16px">'
++fields.map(f=>'<div style="display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--border)">'
++'<span style="width:84px;flex:none">'+f[1]+'</span>'
++'<input id="acct_'+f[0]+'" type="'+(f[2]||'text')+'" placeholder="'+(f[3]||'')+'" '
++'style="flex:1;min-width:0;border:0;outline:none;background:none;color:var(--text);font-size:15px">'
++(f[0]==='code'?'<button id="acctCodeBtn" style="flex:none;background:none;color:#07c160;font-size:14px;padding:4px" onclick="sendBindCode()">获取验证码</button>':'')
++'</div>').join('')
++'<button style="width:100%;margin-top:18px;padding:13px;border-radius:8px" onclick="'+fn+'()">'+btn+'</button></div>'})}
+function acctVal(id){const el=document.getElementById('acct_'+id);return el?el.value.trim():''}
+function openBindPhone(){acctForm(myPhone?'更换手机号':'绑定手机号',
+[['phone','手机号','tel','输入手机号'],['password','登录密码','password',hasPassword?'输入登录密码确认':'第三方登录可不填']],
+'保存','submitBindPhone')}
+async function submitBindPhone(){try{const d=await accountApi('bind-phone',
+{phone:acctVal('phone'),password:acctVal('password')});
+myPhone=d.user.phone;alert('手机号已绑定');navBack();openAccountSecurity()}
+catch(e){alert(e.message)}}
+function openBindEmail(){acctForm(myEmail?'更换邮箱':'绑定邮箱',
+[['email','邮箱','email','输入邮箱'],['code','验证码','text','6位验证码'],
+['password','登录密码','password',hasPassword?'输入登录密码确认':'第三方登录可不填']],
+'保存','submitBindEmail')}
+function sendBindCode(){const email=acctVal('email');
+if(email.indexOf('@')<0)return alert('先填邮箱，再点获取验证码');
+const cb=()=>{const b=document.getElementById('acctCodeBtn');if(!b)return;
+let left=60;b.disabled=true;b.textContent=left+'秒后重发';
+const t=setInterval(()=>{left--;if(left<=0){clearInterval(t);b.disabled=false;b.textContent='获取验证码'}
+else b.textContent=left+'秒后重发'},1000)};
+if(captchaEnabled)return openSlider(email,cb);
+doSendEmailCode(email,'',cb)}
+async function submitBindEmail(){try{const d=await accountApi('bind-email',
+{email:acctVal('email'),code:acctVal('code'),password:acctVal('password')});
+myEmail=d.user.email;alert('邮箱已绑定');navBack();openAccountSecurity()}
+catch(e){alert(e.message)}}
+function openChangePassword(){acctForm(hasPassword?'修改密码':'设置密码',
+(hasPassword?[['old','原密码','password','输入原密码']]:[])
+.concat([['new1','新密码','password','至少6位'],['new2','确认新密码','password','再输一次新密码']]),
+'保存','submitChangePassword')}
+async function submitChangePassword(){const n1=acctVal('new1'),n2=acctVal('new2');
+if(n1.length<6)return alert('新密码至少6位');
+if(n1!==n2)return alert('两次新密码不一致');
+try{const d=await accountApi('change-password',{oldPassword:acctVal('old'),newPassword:n1});
+if(d.token){token=d.token;localStorage.setItem('feiliaoToken',token)}
+hasPassword=true;alert('密码已修改，其他设备已下线');navBack();openAccountSecurity()}
+catch(e){alert(e.message)}}
+async function deleteAccount(){
+if(!await wxConfirm('注销账号后无法恢复，确定注销？'))return;
+const pw=hasPassword?await wxPrompt('输入登录密码确认注销'):'' ;
+if(hasPassword&&pw===null)return;
+try{await accountApi('delete',{password:pw||''});
+alert('账号已注销');
+token='';nick='';username='';localStorage.removeItem('feiliaoToken');
+openModal('authBox');startQrLogin(true)}
+catch(e){alert(e.message)}}
+
+// 隐私
+let myPrivacy={friendVerify:false,momentsScope:'all',showOnline:true,locShare:true};
+async function savePrivacy(patch){Object.assign(myPrivacy,patch);
+try{await accountApi('privacy',patch)}catch(e){alert(e.message)}}
+function privacyToggle(key,on){return '<button class="wx-toggle '+(on?'on':'')+'" onclick="togglePrivacy(\\''+key+'\\',this)"></button>'}
+async function togglePrivacy(key,el){const on=!el.classList.contains('on');
+el.classList.toggle('on',on);
+if(key==='locShare'){localStorage.setItem('locShare',on?'1':'0');
+if(on){locDenied=false;reportLocation(true)}
+else if(token)fetch('/api/location',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({clear:true})}).catch(()=>{})}
+await savePrivacy({[key]:on})}
+function openPrivacy(){openSubPage('隐私',async box=>{
+box.innerHTML='<div class="sub-empty">加载中…</div>';
+try{const r=await fetch('/api/account/privacy',{headers:{Authorization:'Bearer '+token}});
+const d=await r.json();if(r.ok&&d.privacy)myPrivacy=d.privacy}catch(e){}
+const scopeTxt={all:'全部','3d':'最近三天',self:'仅自己'}[myPrivacy.momentsScope]||'全部';
+const reco=localStorage.getItem('recoOn')!=='0';
+box.innerHTML='<div class="wx-group" style="margin-top:8px">'
++'<div class="wx-row"><span class="wx-label">加我为朋友时需要验证</span>'+privacyToggle('friendVerify',myPrivacy.friendVerify)+'</div>'
++'<div class="wx-row" onclick="openMomentsScope()"><span class="wx-label">朋友圈可见范围</span><span class="wx-val">'+scopeTxt+'</span><span class="wx-arrow">›</span></div>'
++'</div><div class="wx-group">'
++'<div class="wx-row"><span class="wx-label">位置共享</span>'+privacyToggle('locShare',myPrivacy.locShare&&localStorage.getItem('locShare')!=='0')+'</div>'
++'<div class="wx-row"><span class="wx-label">显示在线状态</span>'+privacyToggle('showOnline',myPrivacy.showOnline)+'</div>'
++'<div class="wx-row"><span class="wx-label">个性化推荐</span><button class="wx-toggle '+(reco?'on':'')+'" onclick="toggleReco(this)"></button></div>'
++'</div><p class="hint" style="padding:4px 16px">关掉在线状态后，通讯录里你显示为离线。位置共享关掉后管理员看不到你的位置。</p>'})}
+function toggleReco(el){const on=!el.classList.contains('on');
+el.classList.toggle('on',on);localStorage.setItem('recoOn',on?'1':'0')}
+function openMomentsScope(){const cur=myPrivacy.momentsScope;
+const opt=(v,t)=>'<div class="wx-row" onclick="setMomentsScope(\\''+v+'\\')"><span class="wx-label">'+t+'</span>'
++(cur===v?'<span style="color:#07c160;font-weight:700">✓</span>':'')+'</div>';
+openSubPage('朋友圈可见范围',box=>{box.innerHTML='<div class="wx-group" style="margin-top:8px">'
++opt('all','全部')+opt('3d','最近三天')+opt('self','仅自己')+'</div>'})}
+async function setMomentsScope(v){await savePrivacy({momentsScope:v});navBack();openPrivacy()}
 function openAbout(){openSubPage('关于飞聊',box=>{
 box.innerHTML='<div class="sub-empty"><div class="big">✈️</div><b style="font-size:20px;color:var(--text)">飞聊</b><br>版本 1.0.3<br><br>'
 +'<a href="/privacy" target="_blank" style="color:#576b95;text-decoration:none">隐私政策</a> · '
@@ -2686,8 +2976,8 @@ function cmpVer(a,b){const pa=String(a).split('.').map(Number),pb=String(b).spli
 for(let i=0;i<3;i++){if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)-(pb[i]||0)}return 0}
 async function checkUpdate(){try{const r=await fetch('/api/app-version');const d=await r.json();
 const m=navigator.userAgent.match(/FeiliaoApp\\/([0-9.]+)/);
-if(!m){if(confirm('你现在用的是网页版。\\n最新APP版本 '+d.versionName+'\\n'+(d.notes||'')+'\\n\\n下载飞聊APP？'))location.href=d.apkUrl;return}
-if(cmpVer(d.versionName,m[1])>0){if(confirm('发现新版本 '+d.versionName+'（当前 '+m[1]+'）\\n'+(d.notes||'')+'\\n\\n立即更新？下载后点开安装即可。'))location.href=d.apkUrl}
+if(!m){if(await wxConfirm('你现在用的是网页版。\\n最新APP版本 '+d.versionName+'\\n'+(d.notes||'')+'\\n\\n下载飞聊APP？'))location.href=d.apkUrl;return}
+if(cmpVer(d.versionName,m[1])>0){if(await wxConfirm('发现新版本 '+d.versionName+'（当前 '+m[1]+'）\\n'+(d.notes||'')+'\\n\\n立即更新？下载后点开安装即可。'))location.href=d.apkUrl}
 else alert('已是最新版本 '+m[1])}
 catch(e){alert('检查更新失败，请检查网络')}}
 // 位置上报
@@ -2851,6 +3141,7 @@ function makeToken(username, req, device) {
   const dev = device || (req ? (/FeiliaoApp/.test(ua) ? 'app' : 'web') : 'unknown');
   const now = Date.now();
   const payload = b64u(JSON.stringify({ u: username, dev, ts: now, exp: now + SESSION_TTL,
+    epoch: (db.accounts[username] && db.accounts[username].sessionEpoch) || 0,
     jti: crypto.randomBytes(8).toString('hex') }));
   const t = 'v1.' + payload + '.' + signToken(payload);
   db.sessions[t] = { username, ts: now, device: dev,
@@ -2873,6 +3164,8 @@ function authUser(req) { const h = req.headers.authorization || '';
   }
   const acc = db.accounts[sess.username];
   if (!acc || acc.banned) return null;
+  const sp = parseSignedToken(t);
+  if (sp && (sp.epoch || 0) !== (acc.sessionEpoch || 0)) return null;
   return acc; }
 function requireAuth(req, res) { const acc = authUser(req);
   if (!acc) { json(res, 401, { error: '请先登录' }); return null; }
@@ -2880,8 +3173,8 @@ function requireAuth(req, res) { const acc = authUser(req);
   return acc; }
 function classifyId(raw) { const v = String(raw || '').trim();
   if (v.includes('@')) return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) ? { kind: 'email', value: v.toLowerCase() } : null;
-  const digits = v.replace(/[\\s-]/g, '');
-  if (/^\\+?\\d{7,15}$/.test(digits)) { let v = digits.replace(/^\\+/, ''); if (v.length === 13 && v.startsWith('86')) v = v.slice(2); return { kind: 'phone', value: v }; }
+  const digits = v.replace(/[\s-]/g, '');
+  if (/^\+?\d{7,15}$/.test(digits)) { let v = digits.replace(/^\+/, ''); if (v.length === 13 && v.startsWith('86')) v = v.slice(2); return { kind: 'phone', value: v }; }
   if (/^[a-zA-Z0-9_]{3,20}$/.test(v)) return { kind: 'username', value: v.toLowerCase() };
   return null; }
 function findAccount(id) { return Object.values(db.accounts).find(a =>
@@ -3348,6 +3641,75 @@ http.createServer((req, res) => {
       .find(([t, v]) => v.username === acc.username && sessionId(t) === id);
     if (!hit) return json(res, 404, { error: '设备不存在或已退出' });
     revokeToken(hit[0]); delete db.sessions[hit[0]]; save(); json(res, 200, { ok: true }); });
+  if (url.startsWith('/api/account/')) { const acc = requireAuth(req, res); if (!acc) return;
+    const action = url.slice('/api/account/'.length);
+    if (action === 'info' && req.method === 'GET')
+      return json(res, 200, { ok: true, user: publicAccount(acc), hasPassword: !!acc.hash });
+    if (action === 'privacy' && req.method === 'GET')
+      return json(res, 200, { ok: true, privacy: Object.assign(
+        { friendVerify: false, momentsScope: 'all', showOnline: true, locShare: true },
+        acc.privacy || {}) });
+    if (req.method !== 'POST') return json(res, 405, { error: '方法不对' });
+    if (!rateLimit('account|' + acc.username, 30, 10 * 60 * 1000))
+      return json(res, 429, { error: '操作太频繁了，稍后再试' });
+    return body(req, d => {
+      const checkPw = pw => !acc.hash || hashPw(String(pw || ''), acc.salt) === acc.hash;
+      if (action === 'privacy') {
+        const cur = Object.assign({ friendVerify: false, momentsScope: 'all', showOnline: true, locShare: true }, acc.privacy || {});
+        if (typeof d.friendVerify === 'boolean') cur.friendVerify = d.friendVerify;
+        if (['all', '3d', 'self'].includes(d.momentsScope)) cur.momentsScope = d.momentsScope;
+        if (typeof d.showOnline === 'boolean') cur.showOnline = d.showOnline;
+        if (typeof d.locShare === 'boolean') { cur.locShare = d.locShare;
+          if (!d.locShare) delete acc.lastLocation; }
+        acc.privacy = cur; save();
+        return json(res, 200, { ok: true, privacy: cur });
+      }
+      if (action === 'bind-phone') {
+        const id = classifyId(d.phone);
+        if (!id || id.kind !== 'phone') return json(res, 400, { error: '手机号格式不对' });
+        if (!checkPw(d.password)) return json(res, 401, { error: '密码不对' });
+        if (Object.values(db.accounts).some(a => a !== acc && (a.phone === id.value || a.username === id.value)))
+          return json(res, 409, { error: '手机号已被其他账号绑定' });
+        acc.phone = id.value; save();
+        return json(res, 200, { ok: true, user: publicAccount(acc) });
+      }
+      if (action === 'bind-email') {
+        const email = String(d.email || '').trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json(res, 400, { error: '邮箱格式不对' });
+        if (!checkPw(d.password)) return json(res, 401, { error: '密码不对' });
+        if (Object.values(db.accounts).some(a => a !== acc && a.email === email))
+          return json(res, 409, { error: '邮箱已被其他账号绑定' });
+        if (db.settings.emailCode !== false) {
+          const v = verifyEmailCode(email, d.code);
+          if (v !== 'ok') return json(res, 400, { error: emailCodeError(v) });
+        }
+        acc.email = email; save();
+        return json(res, 200, { ok: true, user: publicAccount(acc) });
+      }
+      if (action === 'change-password') {
+        const np = String(d.newPassword || '');
+        if (np.length < 6) return json(res, 400, { error: '新密码至少6位' });
+        if (acc.hash && !checkPw(d.oldPassword)) return json(res, 401, { error: '原密码不对' });
+        acc.salt = crypto.randomBytes(16).toString('hex');
+        acc.hash = hashPw(np, acc.salt);
+        acc.sessionEpoch = (acc.sessionEpoch || 0) + 1;
+        Object.keys(db.sessions).forEach(t => {
+          if (db.sessions[t].username === acc.username) { revokeToken(t); delete db.sessions[t]; } });
+        save();
+        const token = makeToken(acc.username, req);
+        return json(res, 200, { ok: true, token, user: publicAccount(acc) });
+      }
+      if (action === 'delete') {
+        if (!checkPw(d.password)) return json(res, 401, { error: '密码不对' });
+        Object.keys(db.sessions).forEach(t => {
+          if (db.sessions[t].username === acc.username) { revokeToken(t); delete db.sessions[t]; } });
+        delete db.users[acc.nick];
+        delete db.accounts[acc.username];
+        save();
+        return json(res, 200, { ok: true });
+      }
+      return json(res, 404, { error: '接口不存在' });
+    }); }
   if (url === '/api/me') { const acc = requireAuth(req, res); if (!acc) return;
     return json(res, 200, { user: publicAccount(acc) }); }
   if (url === '/api/profile' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return;
@@ -3389,7 +3751,9 @@ http.createServer((req, res) => {
     const nick = acc.nick;
 presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', lastSeen: Date.now() };
     const now = Date.now();
-    const online = Object.keys(presence).filter(n => now - presence[n] < 15000);
+    const hiddenOnline = new Set(Object.values(db.accounts)
+      .filter(a => a.privacy && a.privacy.showOnline === false && a.nick !== nick).map(a => a.nick));
+    const online = Object.keys(presence).filter(n => now - presence[n] < 15000 && !hiddenOnline.has(n));
     let sig = [];
     if (nick && signals[nick]) { sig = signals[nick]; signals[nick] = []; }
     const msgs = db.messages.filter(m => (m.room || 'hall') === room).slice(-100).map(publicMsg);
@@ -3399,7 +3763,7 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
       const last = rm.length ? publicMsg(rm[rm.length - 1]) : null;
       return { room: r, count: rm.length, last, times: rm.slice(-100).map(m => [m.ts, m.nick]) };
     });
-    const contacts = Object.values(db.accounts).filter(a => !a.banned).map(a => ({ nick: a.nick, username: a.username, avatar: a.avatar || '', lastSeen: (db.users[a.nick] || {}).lastSeen || a.created, online: online.includes(a.nick) }))
+    const contacts = Object.values(db.accounts).filter(a => !a.banned).map(a => ({ nick: a.nick, username: a.username, avatar: a.avatar || '', lastSeen: (db.users[a.nick] || {}).lastSeen || a.created, online: online.includes(a.nick) && !(a.privacy && a.privacy.showOnline === false && a.nick !== nick) }))
       .sort((a, b) => (b.online - a.online) || (b.lastSeen - a.lastSeen));
     return json(res, 200, { messages: msgs, rooms: visibleRooms, conversations, contacts, announcement: db.announcement, online, signals: sig, ...stats() });
   }
@@ -3489,7 +3853,16 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     json(res, 200, { ok: true, amount: m.amount, claimedBy: m.claimedBy });
   }); }
   if (url === '/api/moments' && req.method === 'GET') { const acc = requireAuth(req, res); if (!acc) return;
-    return json(res, 200, { moments: db.moments.slice(-100).reverse() });
+    const now = Date.now();
+    const visible = db.moments.filter(mo => {
+      if (mo.nick === acc.nick) return true;
+      const author = Object.values(db.accounts).find(a => a.nick === mo.nick);
+      const scope = (author && author.privacy && author.privacy.momentsScope) || 'all';
+      if (scope === 'self') return false;
+      if (scope === '3d' && now - (mo.ts || 0) > 3 * 24 * 3600 * 1000) return false;
+      return true;
+    });
+    return json(res, 200, { moments: visible.slice(-100).reverse() });
   }
   if (url === '/api/moments' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return; return body(req, d => {
     const nick = acc.nick;
@@ -3527,6 +3900,28 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     return fetchWebSearch(q).then(d => json(res, 200, { ok: d.ok, results: d.results,
       engines: { baidu: 'https://www.baidu.com/s?wd=' + encodeURIComponent(q),
         bing: 'https://www.bing.com/search?q=' + encodeURIComponent(q) } })); }
+  if ((url === '/api/bili-play' || url === '/api/bili-stream') && req.method === 'GET') {
+    if (!req.headers.authorization && u.searchParams.get('token'))
+      req.headers.authorization = 'Bearer ' + u.searchParams.get('token');
+    const acc = requireAuth(req, res); if (!acc) return;
+    const bvid = String(u.searchParams.get('bvid') || '');
+    if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) return json(res, 400, { error: 'BV号不对' });
+    if (url === '/api/bili-play') {
+      if (!rateLimit('biliplay|' + acc.username, 60, 60 * 1000))
+        return json(res, 429, { error: '请求太频繁了，稍后再试' });
+      return fetchBiliPlayUrl(bvid).then(playUrl => {
+        if (!playUrl) return json(res, 502, { error: 'B站直链获取失败，去B站看吧',
+          fallback: 'https://www.bilibili.com/video/' + bvid });
+        json(res, 200, { ok: true, url: '/api/bili-stream?bvid=' + encodeURIComponent(bvid) });
+      });
+    }
+    if (!rateLimit('bilistream|' + acc.username, 600, 60 * 1000))
+      return json(res, 429, { error: '请求太频繁了，稍后再试' });
+    return fetchBiliPlayUrl(bvid).then(playUrl => {
+      if (!playUrl) { res.writeHead(502); return res.end('no play url'); }
+      proxyBiliStream(req, res, playUrl, 0);
+    });
+  }
   if (url === '/api/videos/search' && req.method === 'GET') { const acc = requireAuth(req, res); if (!acc) return;
     const q = String(u.searchParams.get('q') || '').trim().slice(0, 50);
     if (!q) return json(res, 400, { error: '输入关键词再搜' });
