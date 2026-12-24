@@ -62,6 +62,7 @@ function seedSampleVideos() {
 function save() { try { fs.writeFileSync(DATA, JSON.stringify(db)); } catch (e) {} }
 seedSampleVideos();
 save();
+function shuffleArr(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 // B站公开热门接口：缓存1小时，失败降级为空（只剩预置种子），不崩
 const biliCache = {}; // pn -> {ts, list}
 function fetchBiliPopular(pn) {
@@ -151,6 +152,40 @@ async function fetchBiliSearch(q, pn) {
   }
 }
 
+// B站真实数据：UP主/点赞数/热门评论，wbi/view 拿 owner+stat+aid，reply 拿热门评论，缓存10分钟，风控降级
+const biliMetaCache = {};
+async function fetchBiliMeta(bvid) {
+  const hit = biliMetaCache[bvid];
+  if (hit && Date.now() - hit.ts < 10 * 60 * 1000) return hit.meta;
+  try {
+    const view = await biliGetJson('https://api.bilibili.com/x/web-interface/wbi/view?bvid=' + encodeURIComponent(bvid));
+    const d = view && view.data;
+    if (!d || !d.aid) throw 0;
+    const meta = { bvid, aid: d.aid,
+      owner: (d.owner && d.owner.name) || '', avatar: String((d.owner && d.owner.face) || '').replace(/^http:/, 'https:'),
+      cover: String(d.pic || '').replace(/^http:/, 'https:'),
+      like: (d.stat && d.stat.like) || 0, view: (d.stat && d.stat.view) || 0,
+      replyCount: (d.stat && d.stat.reply) || 0, replies: [] };
+    const rep2 = await biliGetJson('https://api.bilibili.com/x/v2/reply?type=1&oid=' + d.aid + '&sort=2&pn=1&ps=20');
+    const replies = rep2 && rep2.data && (rep2.data.replies || []);
+    if (Array.isArray(replies)) meta.replies = replies.slice(0, 20).map(r => ({
+      nick: (r.member && r.member.uname) || 'B站用户',
+      avatar: String((r.member && r.member.avatar) || '').replace(/^http:/, 'https:'),
+      text: (r.content && r.content.message) || '', like: r.like || 0, ts: (r.ctime || 0) * 1000 }));
+    biliMetaCache[bvid] = { ts: Date.now(), meta };
+    const keys = Object.keys(biliMetaCache);
+    if (keys.length > 200) keys.slice(0, keys.length - 200).forEach(k => delete biliMetaCache[k]);
+    return meta;
+  } catch (e) { return hit ? hit.meta : null; }
+}
+async function enrichSeedOwners() {
+  for (const v of db.videos.filter(x => x.sample && x.type === 'bilibili' && x.bvid && !x.avatar)) {
+    const m = await fetchBiliMeta(v.bvid);
+    if (m && m.owner) { v.nick = m.owner; v.avatar = m.avatar; if (!v.cover) v.cover = m.cover; }
+  }
+  save();
+}
+enrichSeedOwners().catch(()=>{});
 // B站直链播放：iframe 在 APP WebView 黑屏，改服务端取 playurl 直链并代理流（带 Referer 防盗链，Range 透传）
 const biliPlayCache = {}; // bvid -> {ts, url}
 async function fetchBiliPlayUrl(bvid) {
@@ -1085,10 +1120,17 @@ body.bigfont .bub{font-size:18px}body.bigfont .convname{font-size:18px}body.bigf
 .vf-author{display:flex;align-items:center;gap:9px;font-weight:700;font-size:16px;margin-bottom:8px}
 .vf-author .av{width:38px;height:38px;border-radius:50%;font-size:17px;border:1.5px solid #fff}
 .vf-text{font-size:15px;line-height:1.55;word-break:break-word}
-.vf-actions{position:absolute;right:10px;bottom:calc(84px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:20px;z-index:4}
-.vf-act{background:none;box-shadow:none;color:#fff;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;padding:0}
-.vf-act .vf-ico{width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.16);display:flex;align-items:center;justify-content:center;font-size:23px}
-.vf-act.liked .vf-ico{color:#fa5151}
+.vf-actions{position:absolute;right:8px;bottom:calc(78px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:22px;z-index:4;width:56px}
+.vf-act{background:none!important;box-shadow:none!important;border:0!important;color:#fff;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:600;padding:0;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+.vf-act .vf-ico{display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 2px 5px rgba(0,0,0,.65))}
+.vf-act .vf-ico svg{width:38px;height:38px;fill:#fff}
+.vf-act.liked .vf-ico svg{fill:#fe2c55}
+.vf-act.pop .vf-ico{animation:vfPop .45s cubic-bezier(.2,2.2,.4,1)}
+@keyframes vfPop{0%{transform:scale(1)}40%{transform:scale(1.45) rotate(-8deg)}100%{transform:scale(1)}}
+.vf-follow{position:relative;margin-bottom:4px}
+.vf-follow .av{width:48px;height:48px;border-radius:50%;border:2px solid #fff;font-size:20px}
+.vf-follow .vf-plus{position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);width:20px;height:20px;border-radius:50%;background:#fe2c55;color:#fff;font-size:16px;line-height:18px;text-align:center;border:0;padding:0;box-shadow:0 2px 6px rgba(0,0,0,.5);cursor:pointer}
+.vf-follow.followed .vf-plus{background:#fff;color:#fe2c55;font-size:12px}
 .vf-empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#ccc;gap:18px;font-size:16px;padding:30px;text-align:center}
 .vf-empty button{background:#07c160;color:#fff;padding:12px 30px;border-radius:8px;font-size:16px}
 .wx-tabs{display:flex;gap:4px;padding:10px 12px 0;background:var(--surface);overflow-x:auto;scrollbar-width:none}
@@ -1328,8 +1370,7 @@ html.liquid .vf-top button,html.liquid .vf-search .vf-scancel{background:rgba(25
 backdrop-filter:blur(14px) saturate(180%)!important;-webkit-backdrop-filter:blur(14px) saturate(180%)!important;border-radius:999px;box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}
 html.liquid .vf-search .vf-sbox{background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.65);
 backdrop-filter:blur(16px) saturate(180%)!important;-webkit-backdrop-filter:blur(16px) saturate(180%)!important;border-radius:999px;box-shadow:inset 0 1px 0 rgba(255,255,255,.8)}
-html.liquid .vf-act{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);
-backdrop-filter:blur(12px) saturate(170%)!important;-webkit-backdrop-filter:blur(12px) saturate(170%)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
+html.liquid .vf-act{background:none!important;border:0!important;box-shadow:none!important}
 @media (prefers-reduced-motion:reduce){html.liquid #tabPill{transition:none}}
 </style><script>if(!/FeiliaoApp/.test(navigator.userAgent))document.documentElement.classList.add('desktop');</script></head><body>
 
@@ -1452,8 +1493,8 @@ backdrop-filter:blur(12px) saturate(170%)!important;-webkit-backdrop-filter:blur
 <input type="file" id="scanCamFile" accept="image/*" capture="environment" hidden onchange="scanFromFile(this)">
 <input type="file" id="camFile" accept="image/*" capture="environment" hidden onchange="camFileChosen(this)"></div></div>
 <div id="videoFeed">
-<div class="vf-head"><div class="vf-top"><button onclick="closeVideoFeed()">‹ 返回</button><b>视频号</b><button onclick="refreshVf()">🔄 换一批</button><button class="vf-pub" onclick="openVfPublish()">＋ 发布</button></div>
-<div class="vf-search"><div class="vf-sbox"><span>🔍</span><input id="vfSearchInp" placeholder="搜索视频" maxlength="50" enterkeyhint="search" onkeydown="if(event.key==='Enter')searchVf()"><button class="vf-sclear" id="vfSearchClear" style="display:none" onclick="clearVfSearch()">✕</button></div><button class="vf-sbtn" onclick="searchVf()">搜索</button><button class="vf-scancel" id="vfSearchCancel" onclick="clearVfSearch()">取消</button></div></div>
+<div class="vf-head"><div class="vf-top"><button onclick="closeVideoFeed()">‹ 返回</button><b>视频号</b><button id="vfSearchToggle" onclick="toggleVfSearch()" title="搜索">🔍</button><button id="vfRefreshBtn" onclick="refreshVf()">🔄 刷新</button><button class="vf-pub" onclick="openVfPublish()">＋ 发布</button></div>
+<div class="vf-search" id="vfSearchRow" style="display:none"><div class="vf-sbox"><span>🔍</span><input id="vfSearchInp" placeholder="搜索视频" maxlength="50" enterkeyhint="search" onkeydown="if(event.key==='Enter')searchVf()"><button class="vf-sclear" id="vfSearchClear" style="display:none" onclick="clearVfSearch()">✕</button></div><button class="vf-sbtn" onclick="searchVf()">搜索</button><button class="vf-scancel" id="vfSearchCancel" style="display:block" onclick="toggleVfSearch(false)">取消</button></div></div>
 <div id="vfList"></div><div id="vfToast"></div>
 <div id="vfComments"><div class="vf-c-head"><span id="vfCTitle">评论</span><button onclick="closeVfComments()">✕</button></div>
 <div id="vfCList"></div>
@@ -1832,7 +1873,7 @@ document.getElementById('authPass').addEventListener('keydown',e=>{if(e.key==='E
 '😀 😂 👍 ❤️ 🎉 😎 🤔 👏'.split(' ').forEach(e=>{const s=document.createElement('span');s.textContent=e;
 s.onclick=()=>{const i=document.getElementById('inp');i.value+=e;i.focus()};document.getElementById('emo').appendChild(s)});
 function avHtml(m){const a=m.avatar||'';
-if(a.indexOf('data:image')===0||a.indexOf('http')===0)return '<div class="av"><img src="'+esc(a)+'"></div>';
+if(a.indexOf('data:image')===0||a.indexOf('http')===0)return '<div class="av" style="position:relative;background:'+color(m.nick)+'">'+esc((m.nick||'?')[0])+'<img src="'+esc(a)+'" referrerpolicy="no-referrer" onerror="this.remove()" style="position:absolute;inset:0"></div>';
 if(a)return '<div class="av" style="background:#fff;border:1px solid #ddd">'+esc(a)+'</div>';
 return '<div class="av" style="background:'+color(m.nick)+'">'+esc((m.nick||'?')[0])+'</div>'}
 function richText(t){return esc(t).replace(/@([^\s@]{1,20})/g,'<span class="mention">@$1</span>')}
@@ -2218,7 +2259,8 @@ async function deleteMoment(id){if(!await wxConfirm('删除这条动态？'))ret
 await post('/api/moments',{action:'delete',id,nick});loadMoments()}
 
 // 视频号
-let vfVideos=[],vfObserver=null,vfCurrentId='',vfFileData='',vfPn=1,vfQuery='',vfSearchPn=1;
+let vfVideos=[],vfObserver=null,vfCurrentId='',vfFileData='',vfPn=1+Math.floor(Math.random()*5),vfQuery='',vfSearchPn=1,vfLoading=false;const vfMetaCache={};
+function shuffleVf(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=a[i];a[i]=a[j];a[j]=t}return a}
 let vfSound=false;try{vfSound=localStorage.getItem('vfSound')==='1'}catch(e){}
 let vfToastTimer=null;
 function vfToast(msg){const t=document.getElementById('vfToast');if(!t)return;
@@ -2260,32 +2302,47 @@ vid.onerror=()=>{const f=wrap.querySelector('.vf-bili-fallback');if(f)f.style.di
 catch(e){delete wrap.dataset.loading;
 if(hint)hint.innerHTML='加载失败，<a href="https://www.bilibili.com/video/'+encodeURIComponent(bvid)
 +'" target="_blank" rel="noopener" style="color:#fff;text-decoration:underline">点这里去B站看 ↗</a>'}}
-async function openVideoFeed(){document.getElementById('videoFeed').style.display='flex';bindVfUnlock();await loadVideos()}
+async function openVideoFeed(){document.getElementById('videoFeed').style.display='flex';bindVfUnlock();vfQuery='';vfSearchPn=1;vfPn=1+Math.floor(Math.random()*5);syncVfSearchUi();toggleVfSearch(false);const inp=document.getElementById('vfSearchInp');if(inp)inp.value='';await loadVideos()}
 function openVideoFeedWith(list){vfVideos=list;vfQuery='';vfSearchPn=1;syncVfSearchUi();
 const inp=document.getElementById('vfSearchInp');if(inp)inp.value='';
 document.getElementById('videoFeed').style.display='flex';bindVfUnlock();renderVfVideos(true)}
 function closeVideoFeed(){document.querySelectorAll('#vfList video').forEach(v=>v.pause());document.querySelectorAll('#vfList iframe').forEach(f=>f.removeAttribute('src'));
 if(vfObserver)vfObserver.disconnect();closeVfComments();closeVfPublish();
 document.getElementById('videoFeed').style.display='none'}
-function refreshVf(){if(vfQuery){vfSearchPn=vfSearchPn>=20?1:vfSearchPn+1;loadVideos()}
-else{vfPn=vfPn>=20?1:vfPn+1;loadVideos()}}
+function refreshVf(){if(vfLoading)return;if(vfQuery){vfSearchPn=vfSearchPn>=20?1:vfSearchPn+1}
+else{vfPn=vfPn>=20?1:vfPn+1}loadVideos(true)}
+function toggleVfSearch(force){const row=document.getElementById('vfSearchRow');if(!row)return;
+const show=force!==undefined?force:row.style.display==='none';
+row.style.display=show?'flex':'none';
+if(show)setTimeout(()=>document.getElementById('vfSearchInp').focus(),60);
+else if(vfQuery)clearVfSearch()}
 function syncVfSearchUi(){const on=!!vfQuery;
-document.getElementById('vfSearchCancel').style.display=on?'block':'none';
+
 document.getElementById('vfSearchClear').style.display=on?'block':'none'}
 function searchVf(){const q=document.getElementById('vfSearchInp').value.trim();
 if(!q)return clearVfSearch();
 vfQuery=q;vfSearchPn=1;syncVfSearchUi();loadVideos()}
 function clearVfSearch(){vfQuery='';vfSearchPn=1;
 document.getElementById('vfSearchInp').value='';syncVfSearchUi();loadVideos()}
-async function loadVideos(){const box=document.getElementById('vfList');
-box.innerHTML='<div class="vf-empty">加载中…</div>';
-let biliOk=true;
-try{const api=vfQuery?('/api/videos/search?q='+encodeURIComponent(vfQuery)+'&pn='+vfSearchPn)
-:('/api/videos?pn='+vfPn);
-const r=await fetch(api,{headers:{Authorization:'Bearer '+token}});
+async function loadVideos(isRefresh){if(vfLoading)return;vfLoading=true;
+const box=document.getElementById('vfList');
+const btn=document.getElementById('vfRefreshBtn');
+if(btn){btn.disabled=true;btn.textContent='⏳ 加载中'}
+if(!vfVideos.length||isRefresh)box.innerHTML='<div class="vf-empty">加载中…</div>';
+let biliOk=true;let failed=false;
+try{const api=(vfQuery?('/api/videos/search?q='+encodeURIComponent(vfQuery)+'&pn='+vfSearchPn)
+:('/api/videos?pn='+vfPn))+'&_='+Date.now();
+const r=await fetch(api,{headers:{Authorization:'Bearer '+token},cache:'no-store'});
 if(r.status===401){box.innerHTML='<div class="vf-empty">登录已过期，重新登录后继续刷</div>';handle401();return}
-const d=await r.json();vfVideos=d.videos||[];biliOk=d.biliOk!==false}catch(e){vfVideos=[]}
-renderVfVideos(biliOk)}
+if(!r.ok)throw 0;
+const d=await r.json();let list=d.videos||[];biliOk=d.biliOk!==false;
+if(!vfQuery){const mine=list.filter(v=>!v.sample);const rest=shuffleVf(list.filter(v=>v.sample));list=mine.concat(rest)}
+vfVideos=list}catch(e){failed=true}
+vfLoading=false;
+if(btn){btn.disabled=false;btn.textContent='🔄 刷新'}
+if(failed){vfToast('刷新失败，检查网络再试');if(!vfVideos.length){renderVfVideos(false)}else{renderVfVideos(true)}return}
+renderVfVideos(biliOk);
+if(isRefresh)vfToast(vfQuery?'已刷新':'已刷新新视频')}
 function renderVfVideos(biliOk){const box=document.getElementById('vfList');
 if(!vfVideos.length){box.innerHTML=vfQuery
 ?'<div class="vf-empty">🔍<br>没搜到「'+esc(vfQuery)+'」相关视频'
@@ -2298,12 +2355,23 @@ box.innerHTML=vfVideos.map(v=>'<div class="vf-item" data-id="'+v.id+'">'
 +(v.text?'<div class="vf-text">'+esc(v.text)+'</div>':'')
 +(v.play?'<div class="vf-play">▶ '+(v.play>=10000?(v.play/10000).toFixed(1)+'万':v.play)+' 播放</div>':'')+'</div>'
 +'<div class="vf-actions">'
-+'<button class="vf-act'+(v.liked?' liked':'')+'" id="vfLike-'+v.id+'" onclick="likeVideo(\\''+v.id+'\\')"><span class="vf-ico">'+(v.liked?'❤️':'🤍')+'</span><span>'+v.likes+'</span></button>'
-+'<button class="vf-act" onclick="openVfComments(\\''+v.id+'\\')"><span class="vf-ico">💬</span><span id="vfCCount-'+v.id+'">'+(v.comments||[]).length+'</span></button>'
-+'<button class="vf-act" onclick="shareVideo()"><span class="vf-ico">↗️</span><span>转发</span></button>'
-+(v.mine?'<button class="vf-act" onclick="deleteVideo(\\''+v.id+'\\')"><span class="vf-ico">🗑️</span><span>删除</span></button>':'')
++'<div class="vf-follow'+(isVfFollowed(v.nick)?' followed':'')+'" id="vfFollow-'+v.id+'">'+avHtml(v)+'<button class="vf-plus" onclick="toggleVfFollow(this,\\''+v.id+'\\')">'+(isVfFollowed(v.nick)?'✓':'+')+'</button></div>'
++'<button class="vf-act'+(v.liked?' liked':'')+'" id="vfLike-'+v.id+'" onclick="likeVideo(\\''+v.id+'\\')"><span class="vf-ico"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></span><span id="vfLikeCount-'+v.id+'">'+fmtVfNum((v.biliLike||0)+v.likes)+'</span></button>'
++'<button class="vf-act" onclick="openVfComments(\\''+v.id+'\\')"><span class="vf-ico"><svg viewBox="0 0 24 24"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/></svg></span><span id="vfCCount-'+v.id+'">'+fmtVfNum((v.biliReplyCount||0)+(v.comments||[]).length)+'</span></button>'
++'<button class="vf-act" onclick="shareVideo()"><span class="vf-ico"><svg viewBox="0 0 24 24"><path d="M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z"/></svg></span><span>转发</span></button>'
++(v.mine?'<button class="vf-act" onclick="deleteVideo(\\''+v.id+'\\')"><span class="vf-ico" style="font-size:28px">🗑️</span><span>删除</span></button>':'')
 +'</div></div>').join('');
-box.scrollTop=0;observeVfVideos()}
+box.scrollTop=0;observeVfVideos();loadVfMetas()}
+function fmtVfNum(n){n=Number(n)||0;return n>=10000?(n/10000).toFixed(1).replace(/\.0$/,'')+'万':String(n)}
+async function loadVfMetas(){const list=vfVideos.filter(v=>v.type==='bilibili'&&v.bvid).slice(0,30);
+for(const v of list){let m=vfMetaCache[v.bvid];
+if(m===undefined){try{const r=await fetch('/api/bili-meta?bvid='+encodeURIComponent(v.bvid),{headers:{Authorization:'Bearer '+token}});const d=await r.json();m=d.meta||null}catch(e){m=null}vfMetaCache[v.bvid]=m}
+if(!m)continue;v.biliLike=m.like||0;v.biliReplies=m.replies||[];v.biliReplyCount=m.replyCount||0;
+if(m.owner&&(!v.avatar||v.nick==='哔哩哔哩')){v.nick=m.owner;v.avatar=m.avatar}
+const item=document.querySelector('#vfList .vf-item[data-id="'+v.id+'"]');
+if(item){const au=item.querySelector('.vf-author');if(au)au.innerHTML=avHtml(v)+'<span>'+esc(v.nick)+'</span>';const fw=item.querySelector('.vf-follow');if(fw){const plus=fw.querySelector('.vf-plus');fw.innerHTML=avHtml(v);if(plus)fw.appendChild(plus)}
+const lc=document.getElementById('vfLikeCount-'+v.id);if(lc)lc.textContent=fmtVfNum((v.biliLike||0)+v.likes);
+const cc=document.getElementById('vfCCount-'+v.id);if(cc)cc.textContent=fmtVfNum((v.biliReplyCount||0)+(v.comments||[]).length)}}}}
 function observeVfVideos(){if(vfObserver)vfObserver.disconnect();
 vfObserver=new IntersectionObserver(es=>{es.forEach(en=>{const vid=en.target.querySelector('video');
 const frame=en.target.querySelector('iframe');
@@ -2319,22 +2387,34 @@ const v=vfVideos.find(x=>x.id===en.target.dataset.id);
 if(v){delete wrap.dataset.loading;wrap.innerHTML=biliCoverHtml(v)}}}})},{root:document.getElementById('vfList'),threshold:[0.6]});
 document.querySelectorAll('#vfList .vf-item').forEach(el=>vfObserver.observe(el))}
 function toggleVfPlay(vid){unlockVfSound();if(vid.paused){vid.muted=false;vid.volume=1;vid.play().catch(()=>{vid.muted=true;vid.play().catch(()=>{})})}else vid.pause()}
+function vfFollowedSet(){try{return new Set(JSON.parse(localStorage.getItem('vfFollowed')||'[]'))}catch(e){return new Set()}}
+function isVfFollowed(n){return vfFollowedSet().has(n)}
+function toggleVfFollow(btn,id){const v=vfVideos.find(x=>x.id===id);if(!v)return;const set=vfFollowedSet();
+if(set.has(v.nick)){set.delete(v.nick);vfToast('已取消关注 '+v.nick)}else{set.add(v.nick);vfToast('已关注 '+v.nick)}
+try{localStorage.setItem('vfFollowed',JSON.stringify([...set]))}catch(e){}
+document.querySelectorAll('.vf-follow').forEach(el=>{const vid=el.id.replace('vfFollow-','');const vv=vfVideos.find(x=>x.id===vid);
+if(vv&&vv.nick===v.nick){el.classList.toggle('followed',set.has(v.nick));const b=el.querySelector('.vf-plus');if(b)b.textContent=set.has(v.nick)?'✓':'+'}})}
 async function likeVideo(id){const d=await post('/api/videos',{action:'like',id});
 if(!d.ok)return;const v=vfVideos.find(x=>x.id===id);if(v){v.likes=d.likes;v.liked=d.liked}
 const btn=document.getElementById('vfLike-'+id);
-if(btn){btn.classList.toggle('liked',!!d.liked);
-btn.innerHTML='<span class="vf-ico">'+(d.liked?'❤️':'🤍')+'</span><span>'+d.likes+'</span>'}}
-function openVfComments(id){vfCurrentId=id;renderVfComments();
+if(btn){btn.classList.toggle('liked',!!d.liked);if(d.liked){btn.classList.remove('pop');void btn.offsetWidth;btn.classList.add('pop')}
+btn.innerHTML='<span class="vf-ico"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></span>'<span id="vfLikeCount-'+id+'">'+fmtVfNum(((v&&v.biliLike)||0)+d.likes)+'</span>'}}
+function openVfComments(id){vfCurrentId=id;renderVfComments();loadVfMetas().then(()=>{if(vfCurrentId===id)renderVfComments()});
 document.getElementById('vfComments').style.display='flex';
 setTimeout(()=>document.getElementById('vfCInput').focus(),80)}
 function closeVfComments(){document.getElementById('vfComments').style.display='none'}
 function renderVfComments(){const v=vfVideos.find(x=>x.id===vfCurrentId);
-const cs=v?(v.comments||[]):[];
-document.getElementById('vfCTitle').textContent=cs.length+' 条评论';
-document.getElementById('vfCList').innerHTML=cs.length?cs.map(c=>
-'<div class="vf-comment">'+avHtml(c)+'<div><b>'+esc(c.nick)+'</b><p>'+esc(c.text)+'</p></div></div>').join('')
-:'<div class="empty">还没有评论，来抢沙发</div>';
-const cnt=document.getElementById('vfCCount-'+vfCurrentId);if(cnt)cnt.textContent=cs.length}
+const cs=v?(v.comments||[]):[];const bili=v?(v.biliReplies||[]):[];
+const total=(v&&v.biliReplyCount?v.biliReplyCount:bili.length)+cs.length;
+document.getElementById('vfCTitle').textContent=fmtVfNum(total)+' 条评论';
+let h='';
+if(bili.length)h+='<div style="padding:10px 16px 4px;font-weight:700;color:#fb7299">🔥 B站热门评论（只读）</div>'
++bili.map(c=>'<div class="vf-comment">'+avHtml(c)+'<div><b>'+esc(c.nick)+'</b> <span style="color:#999;font-size:12px">❤️ '+fmtVfNum(c.like)+'</span><p>'+esc(c.text)+'</p></div></div>').join('');
+h+='<div style="padding:12px 16px 4px;font-weight:700">💬 飞聊评论（可发）</div>'
++(cs.length?cs.map(c=>'<div class="vf-comment">'+avHtml(c)+'<div><b>'+esc(c.nick)+'</b><p>'+esc(c.text)+'</p></div></div>').join('')
+:'<div class="empty">还没有飞聊评论，来抢沙发</div>');
+document.getElementById('vfCList').innerHTML=h;
+const cnt=document.getElementById('vfCCount-'+vfCurrentId);if(cnt)cnt.textContent=fmtVfNum(total)}
 async function sendVfComment(){const inp=document.getElementById('vfCInput');
 const t=inp.value.trim();if(!t)return;inp.value='';
 const d=await post('/api/videos',{action:'comment',id:vfCurrentId,text:t});
@@ -4032,6 +4112,13 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     return fetchWebSearch(q).then(d => json(res, 200, { ok: d.ok, results: d.results,
       engines: { baidu: 'https://www.baidu.com/s?wd=' + encodeURIComponent(q),
         bing: 'https://www.bing.com/search?q=' + encodeURIComponent(q) } })); }
+  if (url === '/api/bili-meta' && req.method === 'GET') { const acc = requireAuth(req, res); if (!acc) return;
+    const bvid = String(u.searchParams.get('bvid') || '');
+    if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) return json(res, 400, { error: 'BV号不对' });
+    if (!rateLimit('bilimeta|' + acc.username, 120, 60 * 1000))
+      return json(res, 429, { error: '请求太频繁了，稍后再试' });
+    return fetchBiliMeta(bvid).then(meta => json(res, 200, { ok: !!meta, meta }));
+  }
   if ((url === '/api/bili-play' || url === '/api/bili-stream') && req.method === 'GET') {
     if (!req.headers.authorization && u.searchParams.get('token'))
       req.headers.authorization = 'Bearer ' + u.searchParams.get('token');
@@ -4084,11 +4171,11 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
   }
   if (url === '/api/videos' && req.method === 'GET') { const acc = requireAuth(req, res); if (!acc) return;
     const pn = Math.min(20, Math.max(1, parseInt(u.searchParams.get('pn')) || 1));
-    return fetchBiliPopular(pn).then(popular => {
-      const local = db.videos.slice().sort((a, b) =>
-        ((a.sample ? 1 : 0) - (b.sample ? 1 : 0)) || (b.ts - a.ts));
-      const seenBvid = new Set(local.map(v => v.bvid).filter(Boolean));
-      const merged = local.concat(popular.filter(v => !seenBvid.has(v.bvid)));
+    return enrichSeedOwners().then(() => fetchBiliPopular(pn)).then(popular => {
+      const userPosts = db.videos.filter(v => !v.sample).sort((a, b) => b.ts - a.ts);
+      const seeds = db.videos.filter(v => v.sample);
+      const seenBvid = new Set(seeds.map(v => v.bvid).filter(Boolean));
+      const merged = userPosts.concat(shuffleArr(seeds.concat(popular.filter(v => !seenBvid.has(v.bvid)))));
       const list = merged.slice(0, 120).map(v => {
         const meta = db.videoMeta[v.id] || {};
         const likes = v.likes || meta.likes || [];
