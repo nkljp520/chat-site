@@ -8,7 +8,7 @@ const https = require('https');
 const zlib = require('zlib');
 const PORT = process.env.PORT || 3000;
 const DATA = path.join(__dirname, 'data.json');
-let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', demoPassword: 'demo888', settings: { googleLogin: true, githubLogin: true, microsoftLogin: true, passwordLogin: true, phoneLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
+let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', demoPassword: '', settings: { googleLogin: true, githubLogin: true, microsoftLogin: true, passwordLogin: true, phoneLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA, 'utf8'))); } catch (e) {}
 if (!db.adminPassword || db.adminPassword === 'lp888') db.adminPassword = 'wang123';
 if (!db.rooms || !db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
@@ -2270,9 +2270,9 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
       return json(res, 429, { error: '管理员密码错误太多次，已锁定15分钟' });
     const given = Buffer.from(String(d.password || ''));
     const real = Buffer.from(String(db.adminPassword || ''));
-    const demoPw = Buffer.from(String(db.demoPassword || 'demo888'));
+    const demoPw = Buffer.from(String(db.demoPassword || ''));
     const isAdmin = given.length === real.length && crypto.timingSafeEqual(given, real);
-    const isDemo = !isAdmin && given.length === demoPw.length && crypto.timingSafeEqual(given, demoPw);
+    const isDemo = !isAdmin && demoPw.length > 0 && given.length === demoPw.length && crypto.timingSafeEqual(given, demoPw);
     if (!isAdmin && !isDemo) {
       rateLimit(admKey, 1000, 15 * 60 * 1000);
       return json(res, 401, { error: '管理员密码不对' }); }
@@ -2315,7 +2315,7 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
       db = Object.assign({ messages: [], rooms: [], media: {}, moments: [], users: {},
         accounts: {}, sessions: {}, announcement: '', banned: [], settings: {} }, data);
       if (!db.adminPassword) db.adminPassword = keepPw;
-      if (!db.demoPassword) db.demoPassword = 'demo888';
+      if (!db.demoPassword) db.demoPassword = '';
       if (db.adminPassword === 'lp888') db.adminPassword = 'wang123';
       db.sessions = {};
       if (!db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
