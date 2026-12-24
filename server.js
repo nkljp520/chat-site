@@ -50,7 +50,7 @@ function seedSampleVideos() {
   SAMPLE_VIDEOS.forEach(([key, nick, text, type, src], i) => {
     const id = 'sample-' + key;
     const fields = { nick, text, type, sample: true,
-      url: type === 'bilibili' ? '' : src, bvid: type === 'bilibili' ? src : '',
+      url: type === 'bilibili' ? '' : src, bvid: type === 'bilibili' ? src : '', cover: '',
       ts: 1700000000000 + (SAMPLE_VIDEOS.length - i) * 1000 };
     const exist = db.videos.find(v => v.id === id);
     if (exist) Object.assign(exist, fields);
@@ -147,6 +147,60 @@ async function fetchBiliSearch(q, pn) {
   } catch (e) {
     return hit ? { ok: true, list: hit.list } : { ok: false, list: [] };
   }
+}
+// 网页搜索：代理 DuckDuckGo html，解析标题/链接/摘要，缓存10分钟，失败降级返回直达搜索链接
+const webSearchCache = {}; // q -> {ts, results}
+function decodeEntities(t) {
+  return String(t || '')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (m, n) => { try { return String.fromCodePoint(Number(n)); } catch (e) { return m; } })
+    .replace(/<[^>]+>/g, '').trim();
+}
+function parseDdg(html) {
+  const out = [];
+  const chunks = String(html || '').split(/class="result__a"/).slice(1);
+  for (const chunk of chunks) {
+    if (out.length >= 20) break;
+    const head = chunk.slice(0, 4000);
+    const hrefM = head.match(/href="([^"]+)"/);
+    const titleM = head.match(/^[^>]*>([\s\S]*?)<\/a>/);
+    if (!hrefM || !titleM) continue;
+    let link = decodeEntities(hrefM[1]);
+    const uddg = link.match(/[?&]uddg=([^&]+)/);
+    if (uddg) { try { link = decodeURIComponent(uddg[1]); } catch (e) {} }
+    if (link.startsWith('//')) link = 'https:' + link;
+    if (!/^https?:\/\//i.test(link)) continue;
+    const title = decodeEntities(titleM[1]);
+    if (!title) continue;
+    const snipM = head.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/);
+    out.push({ title: title.slice(0, 120), url: link,
+      snippet: snipM ? decodeEntities(snipM[1]).slice(0, 200) : '' });
+  }
+  return out;
+}
+function fetchWebSearch(q) {
+  return new Promise(resolve => {
+    const hit = webSearchCache[q];
+    if (hit && Date.now() - hit.ts < 10 * 60 * 1000) return resolve({ ok: true, results: hit.results });
+    const req = https.get('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q), {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+        'Accept-Language': 'zh-CN,zh;q=0.9' }, timeout: 5000 }, r => {
+      let buf = ''; r.on('data', c => { buf += c; if (buf.length > 2e6) req.destroy(); });
+      r.on('end', () => {
+        try {
+          const results = parseDdg(buf);
+          if (!results.length) throw 0;
+          webSearchCache[q] = { ts: Date.now(), results };
+          const keys = Object.keys(webSearchCache);
+          if (keys.length > 100) keys.slice(0, keys.length - 100).forEach(k => delete webSearchCache[k]);
+          resolve({ ok: true, results });
+        } catch (e) { resolve(hit ? { ok: true, results: hit.results } : { ok: false, results: [] }); }
+      });
+    });
+    req.on('timeout', () => { req.destroy(); resolve(hit ? { ok: true, results: hit.results } : { ok: false, results: [] }); });
+    req.on('error', () => resolve(hit ? { ok: true, results: hit.results } : { ok: false, results: [] }));
+  });
 }
 // 通话信令与在线状态（内存，不持久化）
 const signals = {}; // nick -> [event]
@@ -948,6 +1002,16 @@ body.bigfont .bub{font-size:18px}body.bigfont .convname{font-size:18px}body.bigf
 .vf-item{position:relative;height:100%;scroll-snap-align:start;scroll-snap-stop:always;display:flex;align-items:center;justify-content:center;background:#000}
 .vf-item video{width:100%;height:100%;object-fit:contain;background:#000}
 .vf-item iframe{width:100%;height:100%;border:0;background:#000}
+.vf-bili-wrap{position:absolute;inset:0;background:#000}
+.vf-cover{position:absolute;inset:0;cursor:pointer;background:linear-gradient(160deg,#fb7299,#7b4dff 60%,#1a1a2e);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff;text-align:center;padding:24px}
+.vf-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.85}
+.vf-cover .vf-playbtn{position:relative;z-index:2;width:76px;height:76px;border-radius:50%;background:rgba(251,114,153,.92);display:flex;align-items:center;justify-content:center;font-size:32px;padding-left:6px;box-shadow:0 6px 24px rgba(0,0,0,.45)}
+.vf-cover .vf-covertitle{position:relative;z-index:2;font-size:16px;font-weight:600;line-height:1.5;max-width:88%;text-shadow:0 2px 8px rgba(0,0,0,.6)}
+.vf-cover .vf-coverhint{position:relative;z-index:2;font-size:13px;color:rgba(255,255,255,.9);text-shadow:0 1px 6px rgba(0,0,0,.6)}
+.vf-bili-fallback{position:absolute;left:0;right:0;bottom:120px;z-index:6;text-align:center;display:none}
+.vf-bili-fallback a{display:inline-block;background:rgba(0,0,0,.72);color:#fff;padding:11px 22px;border-radius:20px;font-size:14.5px;text-decoration:none;border:1px solid rgba(255,255,255,.4)}
+.vf-top .vf-sound{background:rgba(7,193,96,.9)}
+#vfToast{position:absolute;left:50%;bottom:170px;transform:translateX(-50%);z-index:9;background:rgba(0,0,0,.78);color:#fff;padding:11px 20px;border-radius:20px;font-size:14px;display:none;white-space:nowrap}
 #vfPublish .vf-bili{background:var(--surface);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px}
 #vfPublish .vf-bili input{width:100%;border:1px solid var(--border);border-radius:8px;padding:12px;background:var(--surface2);color:var(--text);font-size:15px;outline:none}
 #vfPublish .vf-bili button{background:#fb7299;color:#fff;border-radius:8px;padding:12px;font-size:15px}
@@ -961,6 +1025,25 @@ body.bigfont .bub{font-size:18px}body.bigfont .convname{font-size:18px}body.bigf
 .vf-act.liked .vf-ico{color:#fa5151}
 .vf-empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#ccc;gap:18px;font-size:16px;padding:30px;text-align:center}
 .vf-empty button{background:#07c160;color:#fff;padding:12px 30px;border-radius:8px;font-size:16px}
+.wx-tabs{display:flex;gap:4px;padding:10px 12px 0;background:var(--surface);overflow-x:auto;scrollbar-width:none}
+.wx-tabs::-webkit-scrollbar{display:none}
+.wx-tab{background:none;box-shadow:none;color:var(--text);font-size:15px;padding:8px 13px;border-radius:0;border-bottom:2.5px solid transparent;white-space:nowrap}
+.wx-tab.active{color:#07c160;font-weight:700;border-bottom-color:#07c160}
+.wx-sec-head{display:flex;align-items:center;padding:16px 16px 6px;font-size:13px;color:var(--muted);background:var(--bg)}
+.wx-sec-head b{flex:1;color:var(--text);font-size:14.5px}
+.wx-sec-head span{color:#576b95;cursor:pointer}
+.wx-vrow{display:flex;gap:12px;padding:11px 16px;background:var(--surface);cursor:pointer;align-items:center}
+.wx-vrow:active{background:var(--surface2)}
+.wx-vthumb{width:104px;height:64px;border-radius:8px;flex:none;object-fit:cover;background:linear-gradient(140deg,#fb7299,#7b4dff);display:flex;align-items:center;justify-content:center;color:#fff;font-size:22px;overflow:hidden}
+.wx-vthumb img{width:100%;height:100%;object-fit:cover}
+.wx-vmain{flex:1;min-width:0}
+.wx-vtitle{font-size:15px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wx-vsub{font-size:12.5px;color:var(--muted);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wx-hot{display:flex;flex-wrap:wrap;gap:10px;padding:14px 16px}
+.wx-hot span{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:8px 16px;font-size:14px;cursor:pointer}
+.wx-webtitle{color:#576b95;font-size:16px;line-height:1.45}
+.wx-websnip{font-size:13px;color:var(--muted);line-height:1.55;margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wx-weburl{font-size:12px;color:#07c160;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #vfComments{position:absolute;left:0;right:0;bottom:0;z-index:8;background:var(--surface);color:var(--text);border-radius:16px 16px 0 0;max-height:62%;display:none;flex-direction:column}
 #vfComments .vf-c-head{display:flex;align-items:center;padding:14px 16px 8px;font-weight:700}
 #vfComments .vf-c-head span{flex:1;text-align:center}
@@ -1157,9 +1240,9 @@ html.desktop #authBox .card{border-color:#333}
 <button onclick="scanManual()">手动输入</button></div>
 <input type="file" id="scanFile" accept="image/*" hidden onchange="scanFromFile(this)"></div></div>
 <div id="videoFeed">
-<div class="vf-top"><button onclick="closeVideoFeed()">‹ 返回</button><b>视频号</b><span><button onclick="refreshVf()">🔄 换一批</button><button class="vf-pub" onclick="openVfPublish()">＋ 发布</button></span></div>
+<div class="vf-top"><button onclick="closeVideoFeed()">‹ 返回</button><b>视频号</b><span><button class="vf-sound" id="vfSoundBtn" onclick="toggleVfSound()">🔊 开声音</button><button onclick="refreshVf()">🔄 换一批</button><button class="vf-pub" onclick="openVfPublish()">＋ 发布</button></span></div>
 <div class="vf-search"><div class="vf-sbox"><span>🔍</span><input id="vfSearchInp" placeholder="搜索视频" maxlength="50" enterkeyhint="search" onkeydown="if(event.key==='Enter')searchVf()"><button class="vf-sclear" id="vfSearchClear" style="display:none" onclick="clearVfSearch()">✕</button></div><button class="vf-sbtn" onclick="searchVf()">搜索</button><button class="vf-scancel" id="vfSearchCancel" onclick="clearVfSearch()">取消</button></div>
-<div id="vfList"></div>
+<div id="vfList"></div><div id="vfToast"></div>
 <div id="vfComments"><div class="vf-c-head"><span id="vfCTitle">评论</span><button onclick="closeVfComments()">✕</button></div>
 <div id="vfCList"></div>
 <div class="vf-c-input"><input id="vfCInput" placeholder="说点什么…" maxlength="200" onkeydown="if(event.key==='Enter')sendVfComment()"><button onclick="sendVfComment()">发送</button></div></div>
@@ -1304,8 +1387,8 @@ alert(r.ok?'已确认，电脑端正在登录':'确认失败：'+(d.error||'请�
 catch(e){alert('网络连接失败，请重新扫码')}}
 qrConfirming=false}
 window.addEventListener('resize',()=>{if(isDesktop())startQrLogin();else stopQrLogin()});
-applyBg();initAuth();loadAuthConfig();startQrLogin();
-window.addEventListener('hashchange',()=>{if(/token=[a-f0-9]+/.test(location.hash))initAuth()});
+applyBg();loadAuthConfig();setTimeout(()=>{initAuth();startQrLogin()},0);
+window.addEventListener('hashchange',()=>{if(/token=[A-Za-z0-9._-]+/.test(location.hash))initAuth()});
 const COLORS=['#07c160','#fa9d3b','#10aeff','#f26d6d','#9b7ede','#e0a100'];
 const color=n=>COLORS[[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%COLORS.length];
 const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1486,12 +1569,15 @@ try{const r=await fetch('/api/config');const d=await r.json();
 if(d[provider+'Enabled']===false)return alert(names[provider]+'登录已关闭，请用其他方式登录');
 if(!d[provider])return alert(names[provider]+'登录待配置，请先用其他方式登录');
 location.href='/auth/'+provider+(/FeiliaoApp/.test(navigator.userAgent)?'?app=1':'')}catch(e){alert(names[provider]+'登录待配置，请先用其他方式登录')}}
-async function initAuth(){const m=location.hash.match(/token=([a-f0-9]+)/);
+async function initAuth(){const m=location.hash.match(/token=([A-Za-z0-9._-]+)/);
 if(m){token=m[1];localStorage.setItem('feiliaoToken',token);history.replaceState(null,'','/')}
 if(!token){openModal('authBox');renderHeaderSub();startQrLogin(true);return}
 try{const r=await fetch('/api/me',{headers:{Authorization:'Bearer '+token}});
 if(!r.ok)throw 0;const d=await r.json();setUser(d.user)}
-catch(e){token='';localStorage.removeItem('feiliaoToken');openModal('authBox');renderHeaderSub();startQrLogin(true)}}
+catch(e){token='';localStorage.removeItem('feiliaoToken');
+const hint=document.getElementById('authHint');
+if(hint)hint.textContent='登录已过期，请重新登录';
+openModal('authBox');renderHeaderSub();startQrLogin(true)}}
 async function logout(){if(!confirm('退出登录？'))return;
 try{await fetch('/api/logout',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'})}catch(e){}
 token='';nick='';username='';localStorage.removeItem('feiliaoToken');openModal('authBox');startQrLogin(true)}
@@ -1612,9 +1698,18 @@ let timer=null;
 el.addEventListener('touchstart',()=>{timer=setTimeout(()=>openMsgMenu(id),550)},{passive:true});
 el.addEventListener('touchend',()=>clearTimeout(timer));
 el.addEventListener('touchmove',()=>clearTimeout(timer))})}
+let handling401=false;
+async function handle401(){if(handling401||!token)return;handling401=true;
+try{const r=await fetch('/api/me',{headers:{Authorization:'Bearer '+token}});
+if(r.ok){handling401=false;return}}catch(e){handling401=false;return}
+token='';nick='';username='';localStorage.removeItem('feiliaoToken');
+try{closeVideoFeed()}catch(e){}
+const hint=document.getElementById('authHint');
+if(hint)hint.textContent='登录已过期，请重新登录';
+openModal('authBox');renderHeaderSub();startQrLogin(true);handling401=false}
 async function load(){if(!nick||!token)return;
 try{const r=await fetch('/api/state?room='+encodeURIComponent(room),{headers:{Authorization:'Bearer '+token}});
-if(r.status===401){const had=!!token;token='';localStorage.removeItem('feiliaoToken');openModal('authBox');startQrLogin(true);if(had)alert('登录已失效：可能已在手机端锁定网页端或退出该设备，请重新登录');return}
+if(r.status===401){handle401();return}
 if(r.status===503){loadAuthConfig();return}
 const d=await r.json();
 rooms=d.rooms||rooms;conversations=d.conversations||[];contacts=d.contacts||[];onlineList=d.online||[];announcement=d.announcement||'';
@@ -1628,7 +1723,7 @@ renderHeaderSub();renderAll();
 (d.signals||[]).forEach(handleSignal);
 }catch(e){}}
 async function post(url,obj){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(obj)});
-const d=await r.json().catch(()=>({}));if(r.status===401){openModal('authBox')}else if(!r.ok)alert(d.error||'发送失败');return d}
+const d=await r.json().catch(()=>({}));if(r.status===401){handle401()}else if(!r.ok)alert(d.error||'发送失败');return d}
 async function send(){const i=document.getElementById('inp');const t=i.value.trim();if(!t||!nick)return;i.value='';
 const q=quoteMsg;clearQuote();
 await post('/api/send',{nick,avatar,room,type:'text',text:t,quote:q});load();}
@@ -1865,7 +1960,42 @@ await post('/api/moments',{action:'delete',id,nick});loadMoments()}
 
 // 视频号
 let vfVideos=[],vfObserver=null,vfCurrentId='',vfFileData='',vfPn=1,vfQuery='',vfSearchPn=1;
-async function openVideoFeed(){document.getElementById('videoFeed').style.display='flex';await loadVideos()}
+let vfSound=false;try{vfSound=localStorage.getItem('vfSound')==='1'}catch(e){}
+let vfToastTimer=null;
+function vfToast(msg){const t=document.getElementById('vfToast');if(!t)return;
+t.textContent=msg;t.style.display='block';clearTimeout(vfToastTimer);
+vfToastTimer=setTimeout(()=>{t.style.display='none'},2600)}
+function syncVfSoundBtn(){const b=document.getElementById('vfSoundBtn');
+if(b)b.textContent=vfSound?'🔇 静音':'🔊 开声音'}
+function toggleVfSound(){vfSound=!vfSound;
+try{localStorage.setItem('vfSound',vfSound?'1':'0')}catch(e){}
+syncVfSoundBtn();
+document.querySelectorAll('#vfList video').forEach(v=>{v.muted=!vfSound;v.volume=1});
+const cur=document.querySelector('#vfList .vf-item[data-id="'+vfCurrentId+'"]');
+const vid=cur?cur.querySelector('video'):null;
+if(vfSound&&vid){vid.muted=false;vid.volume=1;vid.play().catch(()=>{})}
+if(vfSound&&cur&&cur.querySelector('iframe'))vfToast('B站视频点播放器里的喇叭取消静音 🔊');
+else vfToast(vfSound?'声音已开 🔊':'已静音 🔇')}
+function biliCoverHtml(v){return '<div class="vf-cover" onclick="playBili(this,\\''+esc(v.bvid)+'\\')">'
++(v.cover?'<img src="'+esc(v.cover)+'" alt="" referrerpolicy="no-referrer" onerror="this.remove()">':'')
++'<div class="vf-playbtn">▶</div>'
++'<div class="vf-covertitle">'+esc(v.text||'B站视频')+'</div>'
++'<div class="vf-coverhint">点一下播放 · B站视频</div></div>'}
+function playBili(el,bvid){const wrap=el.parentNode;if(!wrap||wrap.querySelector('iframe'))return;
+wrap.innerHTML='<iframe src="https://player.bilibili.com/player.html?bvid='+encodeURIComponent(bvid)
++'&autoplay=1&danmaku=0&high_quality=1&as_wide=1" allowfullscreen '
++'referrerpolicy="no-referrer-when-downgrade" allow="autoplay; fullscreen; encrypted-media; picture-in-picture"></iframe>'
++'<div class="vf-bili-fallback"><a href="https://www.bilibili.com/video/'+encodeURIComponent(bvid)
++'" target="_blank" rel="noopener">加载慢，点这里去B站看 ↗</a></div>';
+const frame=wrap.querySelector('iframe');let loaded=false;
+frame.onload=()=>{loaded=true};
+setTimeout(()=>{if(!loaded&&wrap.isConnected){const f=wrap.querySelector('.vf-bili-fallback');
+if(f)f.style.display='block'}},8000);
+if(vfSound)vfToast('B站视频点播放器里的喇叭取消静音 🔊')}
+async function openVideoFeed(){document.getElementById('videoFeed').style.display='flex';syncVfSoundBtn();await loadVideos()}
+function openVideoFeedWith(list){vfVideos=list;vfQuery='';vfSearchPn=1;syncVfSearchUi();
+const inp=document.getElementById('vfSearchInp');if(inp)inp.value='';
+document.getElementById('videoFeed').style.display='flex';syncVfSoundBtn();renderVfVideos(true)}
 function closeVideoFeed(){document.querySelectorAll('#vfList video').forEach(v=>v.pause());document.querySelectorAll('#vfList iframe').forEach(f=>f.removeAttribute('src'));
 if(vfObserver)vfObserver.disconnect();closeVfComments();closeVfPublish();
 document.getElementById('videoFeed').style.display='none'}
@@ -1885,14 +2015,17 @@ let biliOk=true;
 try{const api=vfQuery?('/api/videos/search?q='+encodeURIComponent(vfQuery)+'&pn='+vfSearchPn)
 :('/api/videos?pn='+vfPn);
 const r=await fetch(api,{headers:{Authorization:'Bearer '+token}});
+if(r.status===401){box.innerHTML='<div class="vf-empty">登录已过期，重新登录后继续刷</div>';handle401();return}
 const d=await r.json();vfVideos=d.videos||[];biliOk=d.biliOk!==false}catch(e){vfVideos=[]}
+renderVfVideos(biliOk)}
+function renderVfVideos(biliOk){const box=document.getElementById('vfList');
 if(!vfVideos.length){box.innerHTML=vfQuery
 ?'<div class="vf-empty">🔍<br>没搜到「'+esc(vfQuery)+'」相关视频'
 +(biliOk?'':'<br><span style="font-size:13px">B站搜索暂时不可用，只搜了本地</span>')
 +'<button onclick="clearVfSearch()">回热门流</button></div>'
 :'<div class="vf-empty">🎬<br>还没有视频<br>发布第一个视频，让朋友刷到你<button onclick="openVfPublish()">发布视频</button></div>';return}
 box.innerHTML=vfVideos.map(v=>'<div class="vf-item" data-id="'+v.id+'">'
-+(v.type==='bilibili'?'<iframe data-bvid="'+esc(v.bvid)+'" allowfullscreen allow="autoplay; fullscreen"></iframe>':'<video src="'+esc(v.url)+'" loop playsinline preload="metadata" onclick="toggleVfPlay(this)"></video>')
++(v.type==='bilibili'?'<div class="vf-bili-wrap">'+biliCoverHtml(v)+'</div>':'<video src="'+esc(v.url)+'" loop playsinline preload="metadata"'+(vfSound?'':' muted')+' onclick="toggleVfPlay(this)"></video>')
 +'<div class="vf-info"><div class="vf-author">'+avHtml(v)+'<span>'+esc(v.nick)+'</span></div>'
 +(v.text?'<div class="vf-text">'+esc(v.text)+'</div>':'')
 +(v.play?'<div class="vf-play">▶ '+(v.play>=10000?(v.play/10000).toFixed(1)+'万':v.play)+' 播放</div>':'')+'</div>'
@@ -1907,11 +2040,14 @@ function observeVfVideos(){if(vfObserver)vfObserver.disconnect();
 vfObserver=new IntersectionObserver(es=>{es.forEach(en=>{const vid=en.target.querySelector('video');
 const frame=en.target.querySelector('iframe');
 if(en.intersectionRatio>=0.6){vfCurrentId=en.target.dataset.id;
-if(vid)vid.play().catch(()=>{});
-if(frame&&!frame.src)frame.src='https://player.bilibili.com/player.html?bvid='+frame.dataset.bvid+'&autoplay=1&danmaku=0'}
-else{if(vid)vid.pause();if(frame&&frame.src)frame.removeAttribute('src')}})},{root:document.getElementById('vfList'),threshold:[0.6]});
+if(vid){vid.muted=!vfSound;vid.volume=1;
+vid.play().catch(()=>{vid.muted=true;vid.play().catch(()=>{})})}}
+else{if(vid)vid.pause();
+if(frame){const wrap=en.target.querySelector('.vf-bili-wrap');
+const v=vfVideos.find(x=>x.id===en.target.dataset.id);
+if(wrap&&v)wrap.innerHTML=biliCoverHtml(v)}}})},{root:document.getElementById('vfList'),threshold:[0.6]});
 document.querySelectorAll('#vfList .vf-item').forEach(el=>vfObserver.observe(el))}
-function toggleVfPlay(vid){if(vid.paused)vid.play().catch(()=>{});else vid.pause()}
+function toggleVfPlay(vid){if(vid.paused){vid.muted=!vfSound;vid.volume=1;vid.play().catch(()=>{vid.muted=true;vid.play().catch(()=>{})})}else vid.pause()}
 async function likeVideo(id){const d=await post('/api/videos',{action:'like',id});
 if(!d.ok)return;const v=vfVideos.find(x=>x.id===id);if(v){v.likes=d.likes;v.liked=d.liked}
 const btn=document.getElementById('vfLike-'+id);
@@ -2198,16 +2334,135 @@ note:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><pat
 qr:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h3v3h-3zM20 14v.01M14 20v.01M20 20v.01"/></svg>',
 weather:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><circle cx="8" cy="8" r="3.4"/><path d="M7 20h10a4 4 0 000-8 6 6 0 00-11 1.5A3.5 3.5 0 007 20z"/></svg>'};
 function placeholderPage(title,icon,desc){openSubPage(title,box=>{box.innerHTML='<div class="sub-empty"><div class="big">'+icon+'</div>'+desc+'</div>'})}
-function openSearch(){openSubPage('搜一搜',box=>{
-box.innerHTML='<div class="wx-search"><span>⌕</span><input id="wxSearchInp" placeholder="搜索" oninput="wxSearch(this.value)"></div><div id="wxSearchRes"><div class="sub-empty">搜索联系人、群聊和收藏</div></div>';
+let wxTab='all',wxQuery='',wxSeq=0,wxDebounce=null,wxVideos=[],wxWeb=[],wxUsers=[],wxGroups=[],wxMoments=[],wxFavs=[],wxBiliOk=true,wxWebOk=true,wxMomentsCache=null,wxMomentsTs=0;
+const WX_TABS=[['all','全部'],['video','视频'],['web','网页'],['app','应用'],['user','用户'],['group','群聊'],['moment','朋友圈']];
+const WX_APPS=[
+{name:'计算器',desc:'小程序 · 快速计算',ico:'🧮',kw:'计算器 calculator 算数',fn:()=>openCalc()},
+{name:'日历',desc:'小程序 · 查看日期',ico:'📅',kw:'日历 calendar 日期',fn:()=>openCalendar()},
+{name:'记事本',desc:'小程序 · 随手记',ico:'📝',kw:'记事本 笔记 notes 备忘',fn:()=>openNotes()},
+{name:'二维码生成',desc:'小程序 · 生成二维码',ico:'🔳',kw:'二维码 qr 生成',fn:()=>openQrGen()},
+{name:'天气',desc:'小程序 · 看天气',ico:'🌤️',kw:'天气 weather 气温',fn:()=>openWeather()},
+{name:'小程序',desc:'飞聊小程序中心',ico:'🧩',kw:'小程序 应用 app',fn:()=>openMini()},
+{name:'视频号',desc:'刷视频 · B站热门',ico:'🎬',kw:'视频号 视频 刷视频 bilibili b站',fn:()=>openVideoFeed()},
+{name:'扫一扫',desc:'扫二维码',ico:'📷',kw:'扫一扫 扫码 二维码 相机',fn:()=>openScan()},
+{name:'朋友圈',desc:'看朋友动态',ico:'🌈',kw:'朋友圈 动态 moments',fn:()=>openPage('moments','朋友圈','discover')},
+{name:'文件传输助手',desc:'手机电脑传文件',ico:'📁',kw:'文件传输助手 传文件 传输',fn:()=>openChat('ft_'+username)},
+{name:'设置',desc:'账号与通用设置',ico:'⚙️',kw:'设置 settings 账号',fn:()=>openSettings()},
+{name:'我的收藏',desc:'收藏的消息',ico:'⭐',kw:'收藏 favorites',fn:()=>openFavorites()}];
+let wxApps=[];
+function openSearch(){wxTab='all';wxQuery='';openSubPage('搜一搜',box=>{
+box.innerHTML='<div class="wx-search"><span>⌕</span><input id="wxSearchInp" placeholder="搜索视频、网页、应用、用户" enterkeyhint="search" oninput="wxSearchInput(this.value)" onkeydown="if(event.key===\\'Enter\\')wxSearchNow()"></div>'
++'<div class="wx-tabs" id="wxTabs">'+WX_TABS.map(t=>'<button class="wx-tab'+(t[0]===wxTab?' active':'')+'" onclick="wxSetTab(\\''+t[0]+'\\')">'+t[1]+'</button>').join('')+'</div>'
++'<div id="wxSearchRes"></div>';
+renderWxSearch();
 setTimeout(()=>{const i=document.getElementById('wxSearchInp');if(i)i.focus()},60)})}
-function wxSearch(q){q=(q||'').trim().toLowerCase();const box=document.getElementById('wxSearchRes');if(!box)return;
-if(!q){box.innerHTML='<div class="sub-empty">搜索联系人、群聊和收藏</div>';return}
+function wxSetTab(t){wxTab=t;
+document.querySelectorAll('#wxTabs .wx-tab').forEach((el,i)=>el.classList.toggle('active',WX_TABS[i][0]===t));
+renderWxSearch()}
+function wxSearchInput(v){wxQuery=v.trim();clearTimeout(wxDebounce);
+wxDebounce=setTimeout(()=>wxSearchNow(),350)}
+function wxHotWord(w){const i=document.getElementById('wxSearchInp');if(i)i.value=w;wxQuery=w;wxSearchNow()}
+async function wxSearchNow(){const q=wxQuery;const seq=++wxSeq;
+if(!q){wxVideos=[];wxWeb=[];renderWxSearch();return}
+const box=document.getElementById('wxSearchRes');
+if(box)box.innerHTML='<div class="sub-empty">搜索中…</div>';
+const ql=q.toLowerCase();
+wxUsers=contacts.filter(c=>(c.nick||'').toLowerCase().includes(ql));
+wxGroups=rooms.filter(r=>r.type!=='dm'&&r.type!=='ft'&&(r.name||'').toLowerCase().includes(ql));
+wxFavs=favorites.filter(f=>(f.text||'').toLowerCase().includes(ql));
+wxApps=WX_APPS.filter(a=>(a.name+' '+a.kw).toLowerCase().includes(ql));
+const jobs=[];
+jobs.push(fetch('/api/videos/search?q='+encodeURIComponent(q)+'&pn=1',{headers:{Authorization:'Bearer '+token}})
+.then(async r=>{if(r.status===401){handle401();return null}return r.json()})
+.then(d=>{if(seq!==wxSeq)return;wxVideos=(d&&d.videos)||[];wxBiliOk=!d||d.biliOk!==false})
+.catch(()=>{if(seq===wxSeq){wxVideos=[];wxBiliOk=false}}));
+jobs.push(fetch('/api/websearch?q='+encodeURIComponent(q),{headers:{Authorization:'Bearer '+token}})
+.then(async r=>{if(r.status===401){handle401();return null}return r.json()})
+.then(d=>{if(seq!==wxSeq)return;wxWeb=(d&&d.results)||[];wxWebOk=!!(d&&d.ok)})
+.catch(()=>{if(seq===wxSeq){wxWeb=[];wxWebOk=false}}));
+if(wxMomentsCache&&Date.now()-wxMomentsTs<30000){wxMoments=wxMomentsCache.filter(mo=>((mo.text||'')+' '+(mo.nick||'')).toLowerCase().includes(ql))}
+else jobs.push(fetch('/api/moments',{headers:{Authorization:'Bearer '+token}})
+.then(r=>r.json()).then(d=>{wxMomentsCache=d.moments||[];wxMomentsTs=Date.now();
+if(seq===wxSeq)wxMoments=wxMomentsCache.filter(mo=>((mo.text||'')+' '+(mo.nick||'')).toLowerCase().includes(ql))})
+.catch(()=>{if(seq===wxSeq)wxMoments=[]}));
+await Promise.all(jobs);
+if(seq===wxSeq)renderWxSearch()}
+function wxVideoRow(v,i){return '<div class="wx-vrow" onclick="wxOpenVideo('+i+')">'
++'<div class="wx-vthumb">'+(v.cover?'<img src="'+esc(v.cover)+'" alt="" referrerpolicy="no-referrer" onerror="this.remove()">':'▶')+'</div>'
++'<div class="wx-vmain"><div class="wx-vtitle">'+esc(v.text||'视频')+'</div>'
++'<div class="wx-vsub">'+esc(v.nick||'')+(v.type==='bilibili'?' · B站':' · 视频号')
++(v.play?' · ▶ '+(v.play>=10000?(v.play/10000).toFixed(1)+'万':v.play):'')+'</div></div></div>'}
+function wxWebRow(w,i){return '<div class="wx-vrow" onclick="wxOpenWeb('+i+')"><div class="wx-vmain">'
++'<div class="wx-webtitle">'+esc(w.title)+'</div>'
++(w.snippet?'<div class="wx-websnip">'+esc(w.snippet)+'</div>':'')
++'<div class="wx-weburl">'+esc(w.url)+'</div></div></div>'}
+function wxAppRow(a,i){return '<div class="conv" onclick="wxOpenApp('+i+')">'
++'<div class="av" style="background:#07c160">'+a.ico+'</div>'
++'<div class="convmain"><div class="convname">'+esc(a.name)+'</div>'
++'<div class="convlast">'+esc(a.desc)+'</div></div><span style="color:var(--muted)">›</span></div>'}
+function wxUserRow(c,i){return '<div class="conv" onclick="wxOpenUser('+i+')">'+avHtml(c)
++'<div class="convmain"><div class="convname">'+esc(c.nick)+'</div><div class="convlast">用户 · 点进私聊</div></div></div>'}
+function wxGroupRow(r,i){return '<div class="conv" onclick="wxOpenGroup('+i+')">'
++'<div class="av" style="background:'+color(r.name)+'">👥</div>'
++'<div class="convmain"><div class="convname">'+esc(r.name)+'</div><div class="convlast">群聊</div></div></div>'}
+function wxMomentRow(mo){return '<div class="conv" onclick="openPage(\\'moments\\',\\'朋友圈\\',\\'discover\\')">'+avHtml(mo)
++'<div class="convmain"><div class="convname">'+esc(mo.nick)+'</div>'
++'<div class="convlast">'+esc(mo.text||'[图片]')+'</div></div></div>'}
+function wxDirectUrl(q){const t=(q||'').trim();
+if(/^https?:\\/\\/[^\\s]+\\.[^\\s]+$/i.test(t))return t;
+if(/^[a-z0-9-]+(\\.[a-z0-9-]+)+(\\/[^\\s]*)?$/i.test(t)&&/\\.(com|cn|net|org|io|cc|me|tv|xyz|top|site|online|app|dev|ai|co|uk|jp|kr|ru|de|fr|info|biz)(\\/|$)/i.test(t))return 'https://'+t;
+return ''}
+function wxSec(title,tab,rows,total){if(!rows)return '';
+return '<div class="wx-sec-head"><b>'+title+'</b>'
++(total>3?'<span onclick="wxSetTab(\\''+tab+'\\')">查看全部 ›</span>':'')+'</div>'+rows}
+function renderWxSearch(){const box=document.getElementById('wxSearchRes');if(!box)return;
+const q=wxQuery;
+if(!q){box.innerHTML='<div class="wx-sec-head"><b>热门搜索</b></div><div class="wx-hot">'
++['猫','美食','游戏','音乐','鬼畜','计算器','天气'].map(w=>'<span onclick="wxHotWord(\\''+w+'\\')">'+w+'</span>').join('')
++'</div><div class="sub-empty">搜视频、网页、应用、用户、群聊、朋友圈<br>输入网址可直接访问</div>';return}
+const direct=wxDirectUrl(q);
+const directRow=direct?'<div class="conv" onclick="wxOpenDirect()"><div class="av" style="background:#576b95">🌐</div>'
++'<div class="convmain"><div class="convname">直接访问</div><div class="convlast">'+esc(direct)+'</div></div><span style="color:var(--muted)">›</span></div>':'';
+const vRows=n=>wxVideos.slice(0,n).map((v,i)=>wxVideoRow(v,i)).join('');
+const wRows=n=>wxWeb.slice(0,n).map((w,i)=>wxWebRow(w,i)).join('');
+const aRows=n=>wxApps.slice(0,n).map((a,i)=>wxAppRow(a,i)).join('');
+const uRows=n=>wxUsers.slice(0,n).map((c,i)=>wxUserRow(c,i)).join('');
+const gRows=n=>wxGroups.slice(0,n).map((r,i)=>wxGroupRow(r,i)).join('');
+const mRows=n=>wxMoments.slice(0,n).map(mo=>wxMomentRow(mo)).join('');
+const empty=msg=>'<div class="sub-empty">🔍<br>'+msg+'</div>';
 let h='';
-contacts.filter(c=>c.nick.toLowerCase().includes(q)).forEach(c=>{h+='<div class="conv" onclick="openDm(\\''+esc(c.nick)+'\\')">'+avHtml(c)+'<div class="convmain"><div class="convname">'+esc(c.nick)+'</div><div class="convlast">联系人</div></div></div>'});
-rooms.filter(r=>r.type!=='dm'&&r.name.toLowerCase().includes(q)).forEach(r=>{h+='<div class="conv" onclick="openChat(\\''+r.id+'\\')"><div class="av" style="background:'+color(r.name)+'">👥</div><div class="convmain"><div class="convname">'+esc(r.name)+'</div><div class="convlast">群聊</div></div></div>'});
-favorites.filter(f=>(f.text||'').toLowerCase().includes(q)).forEach(f=>{h+='<div class="conv"><div class="convmain"><div class="convname">'+esc(f.nick)+'</div><div class="convlast">'+esc(f.text)+'</div></div></div>'});
-box.innerHTML=h||'<div class="sub-empty">没有找到「'+esc(q)+'」相关结果</div>'}
+if(wxTab==='all'){
+h=directRow
++wxSec('应用','app',aRows(3),wxApps.length)
++wxSec('视频','video',vRows(3),wxVideos.length)
++wxSec('网页','web',wRows(3),wxWeb.length)
++wxSec('用户','user',uRows(3),wxUsers.length)
++wxSec('群聊','group',gRows(3),wxGroups.length)
++wxSec('朋友圈','moment',mRows(3),wxMoments.length);
+if(!h)h=empty('没有找到「'+esc(q)+'」相关结果');
+else if(!wxWebOk)h+='<div class="wx-sec-head"><b>网页搜索暂时不可用</b><span onclick="wxOpenEngine(\\'baidu\\')">去百度搜 ›</span></div>';
+}
+else if(wxTab==='video'){h=vRows(50)||empty('没搜到「'+esc(q)+'」相关视频'+(wxBiliOk?'':'<br><span style="font-size:13px">B站搜索暂时不可用</span>'))}
+else if(wxTab==='web'){h=directRow+wRows(30);
+if(!wxWeb.length)h+=empty('网页没搜到结果')
++'<div class="wx-hot"><span onclick="wxOpenEngine(\\'baidu\\')">去百度搜「'+esc(q)+'」</span>'
++'<span onclick="wxOpenEngine(\\'bing\\')">去Bing搜「'+esc(q)+'」</span></div>'}
+else if(wxTab==='app'){h=aRows(30)||empty('没搜到「'+esc(q)+'」相关应用')}
+else if(wxTab==='user'){h=uRows(50)||empty('没搜到「'+esc(q)+'」相关用户')}
+else if(wxTab==='group'){h=gRows(50)||empty('没搜到「'+esc(q)+'」相关群聊')}
+else if(wxTab==='moment'){h=mRows(50)
++(wxFavs.length?wxSec('收藏','moment',wxFavs.map(f=>'<div class="conv"><div class="convmain"><div class="convname">'+esc(f.nick)+'</div><div class="convlast">'+esc(f.text)+'</div></div></div>').join(''),wxFavs.length):'');
+if(!h)h=empty('朋友圈没搜到「'+esc(q)+'」')}
+box.innerHTML=h}
+function wxOpenVideo(i){const v=wxVideos[i];if(!v)return;
+openVideoFeedWith([v].concat(wxVideos.filter((x,j)=>j!==i)))}
+function wxOpenWeb(i){const w=wxWeb[i];if(w)window.open(w.url,'_blank')}
+function wxOpenDirect(){const u=wxDirectUrl(wxQuery);if(u)window.open(u,'_blank')}
+function wxOpenEngine(name){const q=encodeURIComponent(wxQuery);
+window.open(name==='baidu'?('https://www.baidu.com/s?wd='+q):('https://www.bing.com/search?q='+q),'_blank')}
+function wxOpenApp(i){const a=wxApps[i];if(a)a.fn()}
+function wxOpenUser(i){const c=wxUsers[i];if(c)openDm(c.nick)}
+function wxOpenGroup(i){const r=wxGroups[i];if(r)openChat(r.id)}
 // 扫一扫
 let scanStream=null,scanRAF=0,scanDetector=null;
 async function openScan(){const box=document.getElementById('scanBox');box.style.display='flex';
@@ -2525,17 +2780,57 @@ const MEDIA_LIMIT = { image: 2.8 * 1024 * 1024, video: 11 * 1024 * 1024, audio: 
 
 
 function hashPw(pw, salt) { return crypto.scryptSync(String(pw), salt, 64).toString('hex'); }
-function makeToken(username, req, device) { const t = crypto.randomBytes(32).toString('hex');
+// 无状态签名 token：v1.<payload>.<HMAC>，跨部署/重启有效（账号数据被重置时账号不存在仍失效）
+// 密钥优先环境变量 SESSION_SECRET；没设时用代码内固定串（仓库公开时可被伪造，正式用请在 Render 设 SESSION_SECRET）
+const SESSION_SECRET = process.env.SESSION_SECRET || 'feiliao-session-secret-change-me';
+const SESSION_TTL = 30 * 24 * 3600 * 1000;
+if (!db.revoked || typeof db.revoked !== 'object') db.revoked = {};
+function b64u(buf) { return Buffer.from(buf).toString('base64url'); }
+function signToken(payloadB64) {
+  return crypto.createHmac('sha256', SESSION_SECRET).update('v1.' + payloadB64).digest('base64url'); }
+function parseSignedToken(t) {
+  const parts = String(t || '').split('.');
+  if (parts.length !== 3 || parts[0] !== 'v1') return null;
+  const expect = Buffer.from(signToken(parts[1]));
+  const got = Buffer.from(parts[2]);
+  if (expect.length !== got.length || !crypto.timingSafeEqual(expect, got)) return null;
+  try {
+    const p = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    if (!p.u || !p.exp || Date.now() > p.exp) return null;
+    return p;
+  } catch (e) { return null; } }
+function revokeToken(t) {
+  if (!t) return;
+  db.revoked[crypto.createHash('sha256').update(t).digest('hex')] = Date.now() + SESSION_TTL;
+  const now = Date.now();
+  Object.keys(db.revoked).forEach(k => { if (db.revoked[k] < now) delete db.revoked[k]; }); }
+function isRevoked(t) {
+  return !!db.revoked[crypto.createHash('sha256').update(String(t)).digest('hex')]; }
+function makeToken(username, req, device) {
   const ua = req ? String(req.headers['user-agent'] || '') : '';
-  db.sessions[t] = { username, ts: Date.now(),
-    device: device || (req ? (/FeiliaoApp/.test(ua) ? 'app' : 'web') : 'unknown'),
+  const dev = device || (req ? (/FeiliaoApp/.test(ua) ? 'app' : 'web') : 'unknown');
+  const now = Date.now();
+  const payload = b64u(JSON.stringify({ u: username, dev, ts: now, exp: now + SESSION_TTL,
+    jti: crypto.randomBytes(8).toString('hex') }));
+  const t = 'v1.' + payload + '.' + signToken(payload);
+  db.sessions[t] = { username, ts: now, device: dev,
     ip: req ? ipOf(req) : '', ua: req ? uaShort(req) : '' };
   save(); return t; }
 function sessionId(t) { return crypto.createHash('sha256').update(t).digest('hex').slice(0, 16); }
 function authUser(req) { const h = req.headers.authorization || '';
   const t = h.startsWith('Bearer ') ? h.slice(7) : '';
-  const sess = t && db.sessions[t]; if (!sess) return null;
-  if (Date.now() - (sess.ts || 0) > 30 * 24 * 3600 * 1000) { delete db.sessions[t]; save(); return null; }
+  if (!t || isRevoked(t)) return null;
+  let sess = db.sessions[t];
+  if (sess && Date.now() - (sess.ts || 0) > SESSION_TTL) { delete db.sessions[t]; save(); sess = null; }
+  if (!sess) {
+    // 旧版随机 token 只认 db.sessions；新版签名 token 验签通过即可（重启后自动恢复 session 记录）
+    const p = parseSignedToken(t);
+    if (!p) return null;
+    const ua = String(req.headers['user-agent'] || '');
+    sess = { username: p.u, ts: p.ts || Date.now(), device: p.dev || 'unknown',
+      ip: ipOf(req), ua: uaShort(req) };
+    if (db.accounts[p.u]) { db.sessions[t] = sess; save(); }
+  }
   const acc = db.accounts[sess.username];
   if (!acc || acc.banned) return null;
   return acc; }
@@ -2988,7 +3283,7 @@ http.createServer((req, res) => {
     return; }
   if (url === '/api/logout' && req.method === 'POST') return body(req, d => {
     const h = req.headers.authorization || '';
-    if (h.startsWith('Bearer ')) delete db.sessions[h.slice(7)];
+    if (h.startsWith('Bearer ')) { revokeToken(h.slice(7)); delete db.sessions[h.slice(7)]; }
     save(); json(res, 200, { ok: true });
   });
   if (url === '/api/sessions' && req.method === 'GET') { const acc = requireAuth(req, res); if (!acc) return;
@@ -3004,7 +3299,7 @@ http.createServer((req, res) => {
     const cur = (req.headers.authorization || '').slice(7);
     let n = 0;
     Object.entries(db.sessions).forEach(([t, v]) => {
-      if (v.username === acc.username && v.device === 'web' && t !== cur) { delete db.sessions[t]; n++; } });
+      if (v.username === acc.username && v.device === 'web' && t !== cur) { revokeToken(t); delete db.sessions[t]; n++; } });
     save(); json(res, 200, { ok: true, kicked: n }); });
   if (url === '/api/sessions/kick' && req.method === 'POST') return body(req, d => {
     const acc = requireAuth(req, res); if (!acc) return;
@@ -3012,7 +3307,7 @@ http.createServer((req, res) => {
     const hit = Object.entries(db.sessions)
       .find(([t, v]) => v.username === acc.username && sessionId(t) === id);
     if (!hit) return json(res, 404, { error: '设备不存在或已退出' });
-    delete db.sessions[hit[0]]; save(); json(res, 200, { ok: true }); });
+    revokeToken(hit[0]); delete db.sessions[hit[0]]; save(); json(res, 200, { ok: true }); });
   if (url === '/api/me') { const acc = requireAuth(req, res); if (!acc) return;
     return json(res, 200, { user: publicAccount(acc) }); }
   if (url === '/api/profile' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return;
@@ -3183,6 +3478,14 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
     db.moments.push(mo); if (db.moments.length > 500) db.moments.splice(0, db.moments.length - 500);
     save(); json(res, 200, { ok: true, id: mo.id });
   }); }
+  if (url === '/api/websearch' && req.method === 'GET') { const acc = requireAuth(req, res); if (!acc) return;
+    const q = String(u.searchParams.get('q') || '').trim().slice(0, 80);
+    if (!q) return json(res, 400, { error: '输入关键词再搜' });
+    if (!rateLimit('websearch|' + acc.username, 30, 60 * 1000))
+      return json(res, 429, { error: '搜得太频繁了，稍后再试' });
+    return fetchWebSearch(q).then(d => json(res, 200, { ok: d.ok, results: d.results,
+      engines: { baidu: 'https://www.baidu.com/s?wd=' + encodeURIComponent(q),
+        bing: 'https://www.bing.com/search?q=' + encodeURIComponent(q) } })); }
   if (url === '/api/videos/search' && req.method === 'GET') { const acc = requireAuth(req, res); if (!acc) return;
     const q = String(u.searchParams.get('q') || '').trim().slice(0, 50);
     if (!q) return json(res, 400, { error: '输入关键词再搜' });
