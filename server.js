@@ -10,12 +10,13 @@ const PORT = process.env.PORT || 3000;
 const DATA = path.join(__dirname, 'data.json');
 let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], videos: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', demoPassword: '', viewerPassword: 'look888', settings: { googleLogin: true, githubLogin: true, passwordLogin: true, phoneLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA, 'utf8'))); } catch (e) {}
+function ensureHall() { if (!Array.isArray(db.rooms)) db.rooms = [];
+  if (!db.rooms.some(r => r && r.id === 'hall')) db.rooms.unshift({ id: 'hall', name: '大厅', ts: Date.now() }); }
+function normalizeDb() {
 if (!db.adminPassword || db.adminPassword === 'lp888') db.adminPassword = 'wang123';
 if (typeof db.viewerPassword !== 'string') db.viewerPassword = 'look888'; // 只读管理密码，空串=关闭
 if (typeof db.viewerEnabled !== 'boolean') db.viewerEnabled = true; // 只读账号开关，关掉立即失效
 if (!Array.isArray(db.viewerLoginLog)) db.viewerLoginLog = [];
-function ensureHall() { if (!Array.isArray(db.rooms)) db.rooms = [];
-  if (!db.rooms.some(r => r && r.id === 'hall')) db.rooms.unshift({ id: 'hall', name: '大厅', ts: Date.now() }); }
 ensureHall();
 if (!db.media) db.media = {};
 if (!db.moments) db.moments = [];
@@ -34,8 +35,11 @@ if (!db.settings || typeof db.settings !== 'object') db.settings = {};
 ['googleLogin','githubLogin','passwordLogin','phoneLogin','register','emailCode','captcha'].forEach(k=>{ if (typeof db.settings[k] !== 'boolean') db.settings[k] = true; });
 if (typeof db.settings.maintenance !== 'boolean') db.settings.maintenance = false;
 if (!db.settings.siteName) db.settings.siteName = '飞聊';
+if (!Array.isArray(db.messages)) db.messages = [];
 db.messages.forEach(m => { if (!m.room) m.room = 'hall'; if (!m.type) m.type = 'text'; });
 if (!db.messages.length) db.messages.push({ id: 1, nick: '豆包', text: '欢迎来到飞聊，在这里随便聊。', type: 'text', room: 'hall', ts: Date.now() });
+}
+normalizeDb();
 
 // 视频号预置内容：B站热门 + Pexels免费素材 + 开源样本，用户发布的排最前
 const SAMPLE_VIDEOS = [
@@ -68,7 +72,174 @@ function seedSampleVideos() {
     else db.videos.push({ id, avatar: '', mediaId: '', likes: [], comments: [], ...fields });
   });
 }
-function save() { try { fs.writeFileSync(DATA, JSON.stringify(db)); } catch (e) {} }
+// ===== 数据持久化：Render 免费版文件系统是临时的，重启/部署会清 data.json =====
+// 把整个 db 快照（gzip+base64，分片）同步到外部免费 KV，启动时拉回来。
+// 首选 Upstash Redis（免费 250MB / 50万命令月 / 不绑卡，REST 接口）：
+//   环境变量 UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN
+// 备选 Cloudflare Workers KV（免费 1GB，但每天只写 1000 次，同步间隔自动拉长）：
+//   环境变量 CF_ACCOUNT_ID + CF_KV_NAMESPACE_ID + CF_API_TOKEN
+// 可选：PERSIST_KEY（默认 feiliao:db）、PERSIST_SYNC_MS（同步最小间隔毫秒）。
+// 没配环境变量时完全不启用，行为和以前一样。密钥只读环境变量，绝不写进代码。
+const PERSIST_KEY = String(process.env.PERSIST_KEY || 'feiliao:db');
+const UPSTASH_URL = String(process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
+const UPSTASH_TOKEN = String(process.env.UPSTASH_REDIS_REST_TOKEN || '');
+const CF_ACCOUNT = String(process.env.CF_ACCOUNT_ID || '');
+const CF_NS = String(process.env.CF_KV_NAMESPACE_ID || '');
+const CF_TOKEN = String(process.env.CF_API_TOKEN || '');
+const persistProvider = (UPSTASH_URL && UPSTASH_TOKEN) ? 'upstash'
+  : (CF_ACCOUNT && CF_NS && CF_TOKEN) ? 'cloudflare-kv' : '';
+const PERSIST_SYNC_MS = Math.max(3000, Number(process.env.PERSIST_SYNC_MS) ||
+  (persistProvider === 'cloudflare-kv' ? 180000 : 15000));
+const persistState = { enabled: !!persistProvider, provider: persistProvider, ready: false,
+  rev: 0, dirty: false, syncing: false, lastSync: 0, lastError: '', timer: null,
+  instance: crypto.randomBytes(6).toString('hex') };
+function persistFetch(url, opts) {
+  return Promise.race([fetch(url, opts),
+    new Promise((_, rej) => setTimeout(() => rej(new Error('persist timeout')), 15000))]);
+}
+async function kvGet(key) {
+  if (persistProvider === 'upstash') {
+    const r = await persistFetch(UPSTASH_URL, { method: 'POST',
+      headers: { Authorization: 'Bearer ' + UPSTASH_TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify(['GET', key]) });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d || d.error) throw new Error('upstash GET ' + r.status);
+    return d.result == null ? null : String(d.result);
+  }
+  const r = await persistFetch('https://api.cloudflare.com/client/v4/accounts/' + CF_ACCOUNT +
+    '/storage/kv/namespaces/' + CF_NS + '/values/' + encodeURIComponent(key),
+    { headers: { Authorization: 'Bearer ' + CF_TOKEN } });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error('cf-kv GET ' + r.status);
+  return await r.text();
+}
+async function kvSet(key, val) {
+  if (persistProvider === 'upstash') {
+    const r = await persistFetch(UPSTASH_URL, { method: 'POST',
+      headers: { Authorization: 'Bearer ' + UPSTASH_TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify(['SET', key, val]) });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d || d.error) throw new Error('upstash SET ' + r.status);
+    return;
+  }
+  const r = await persistFetch('https://api.cloudflare.com/client/v4/accounts/' + CF_ACCOUNT +
+    '/storage/kv/namespaces/' + CF_NS + '/values/' + encodeURIComponent(key),
+    { method: 'PUT', headers: { Authorization: 'Bearer ' + CF_TOKEN }, body: val });
+  if (!r.ok) throw new Error('cf-kv PUT ' + r.status);
+}
+// 冲突合并：部署时新旧实例短暂重叠，两边都有新数据时按集合并集，不整包覆盖。
+function mergeDb(local, remote) {
+  const out = Object.assign({}, remote, local);
+  const unionBy = (a, b, keyFn) => { const m = new Map();
+    (b || []).forEach(x => { if (x) m.set(keyFn(x), x); });
+    (a || []).forEach(x => { if (x) m.set(keyFn(x), x); });
+    return Array.from(m.values()); };
+  out.accounts = Object.assign({}, remote.accounts || {}, local.accounts || {});
+  out.users = Object.assign({}, remote.users || {}, local.users || {});
+  out.sessions = Object.assign({}, remote.sessions || {}, local.sessions || {});
+  out.media = Object.assign({}, remote.media || {}, local.media || {});
+  out.videoMeta = Object.assign({}, remote.videoMeta || {}, local.videoMeta || {});
+  out.gameScores = Object.assign({}, remote.gameScores || {}, local.gameScores || {});
+  out.messages = unionBy(local.messages, remote.messages, m => m.id + '|' + m.ts)
+    .sort((x, y) => x.ts - y.ts).slice(-2000);
+  out.moments = unionBy(local.moments, remote.moments, m => m.id).sort((x, y) => y.ts - x.ts);
+  out.videos = unionBy(local.videos, remote.videos, v => v.id);
+  out.rooms = unionBy(local.rooms, remote.rooms, r => r.id);
+  out.friendRequests = unionBy(local.friendRequests, remote.friendRequests,
+    f => f.id || (f.from + '>' + f.to + '|' + f.ts));
+  out.banned = Array.from(new Set([].concat(remote.banned || [], local.banned || [])));
+  return out;
+}
+async function persistPull() {
+  const metaRaw = await kvGet(PERSIST_KEY + ':meta');
+  if (!metaRaw) return null;
+  const meta = JSON.parse(metaRaw);
+  const parts = await Promise.all(Array.from({ length: meta.chunks }, (_, i) =>
+    kvGet(PERSIST_KEY + ':' + meta.gen + ':' + i)));
+  if (parts.some(p => p == null)) throw new Error('persist chunk missing');
+  const b64 = parts.join('');
+  const sha = crypto.createHash('sha256').update(b64).digest('hex');
+  if (meta.sha && sha !== meta.sha) throw new Error('persist checksum mismatch');
+  const data = JSON.parse(zlib.gunzipSync(Buffer.from(b64, 'base64')).toString('utf8'));
+  return { meta, data };
+}
+async function persistPush() {
+  const b64 = zlib.gzipSync(Buffer.from(JSON.stringify(db), 'utf8')).toString('base64');
+  const CHUNK = 3500000; // Upstash 单请求上限 10MB，留足余量
+  const chunks = Math.max(1, Math.ceil(b64.length / CHUNK));
+  const gen = (persistState.rev % 2 === 0) ? 'a' : 'b'; // A/B 双代交替，旧代保留到 meta 翻转，存储有界不累积
+  for (let i = 0; i < chunks; i++)
+    await kvSet(PERSIST_KEY + ':' + gen + ':' + i, b64.slice(i * CHUNK, (i + 1) * CHUNK));
+  const meta = { v: 1, rev: persistState.rev + 1, ts: Date.now(), gen, chunks,
+    bytes: b64.length, sha: crypto.createHash('sha256').update(b64).digest('hex'),
+    instance: persistState.instance };
+  await kvSet(PERSIST_KEY + ':meta', JSON.stringify(meta)); // meta 最后写，读者不会读到半包
+  persistState.rev = meta.rev;
+  persistState.lastSync = Date.now();
+  persistState.lastError = '';
+}
+async function persistFlush() {
+  if (!persistState.enabled || !persistState.ready || persistState.syncing || !persistState.dirty) return;
+  persistState.syncing = true; persistState.dirty = false;
+  try {
+    const metaRaw = await kvGet(PERSIST_KEY + ':meta').catch(() => null);
+    const remoteRev = metaRaw ? (JSON.parse(metaRaw).rev || 0) : 0;
+    if (remoteRev > persistState.rev) { // 别的实例写过更新的，先合并再推
+      const pulled = await persistPull();
+      if (pulled) { db = mergeDb(db, pulled.data); normalizeDb(); seedSampleVideos();
+        try { fs.writeFileSync(DATA, JSON.stringify(db)); } catch (e) {}
+        persistState.rev = pulled.meta.rev; }
+    }
+    await persistPush();
+  } catch (e) {
+    persistState.dirty = true;
+    persistState.lastError = String(e && e.message || e).slice(0, 200);
+    console.log('persist sync failed:', persistState.lastError);
+  } finally {
+    persistState.syncing = false;
+    if (persistState.dirty) schedulePersist();
+  }
+}
+function schedulePersist() {
+  if (!persistState.enabled || !persistState.ready || persistState.timer) return;
+  const wait = Math.max(1000, persistState.lastSync + PERSIST_SYNC_MS - Date.now());
+  persistState.timer = setTimeout(() => { persistState.timer = null; persistFlush(); }, wait);
+  if (persistState.timer.unref) persistState.timer.unref();
+}
+async function persistInit() {
+  if (!persistState.enabled) { console.log('persist: disabled (no env)'); return; }
+  try {
+    const pulled = await persistPull();
+    if (pulled) {
+      const localEmpty = !Object.keys(db.accounts || {}).length && (db.messages || []).length <= 1;
+      db = localEmpty ? pulled.data : mergeDb(db, pulled.data);
+      persistState.rev = pulled.meta.rev;
+      normalizeDb(); seedSampleVideos();
+      try { fs.writeFileSync(DATA, JSON.stringify(db)); } catch (e) {}
+      console.log('persist: restored rev ' + persistState.rev + ' from ' + persistProvider +
+        ', accounts=' + Object.keys(db.accounts || {}).length);
+    } else {
+      console.log('persist: remote empty, will seed from local');
+      persistState.dirty = true;
+    }
+    persistState.ready = true;
+    if (persistState.dirty) schedulePersist();
+  } catch (e) {
+    persistState.lastError = String(e && e.message || e).slice(0, 200);
+    console.log('persist init failed, retry in 60s:', persistState.lastError);
+    setTimeout(persistInit, 60000).unref();
+  }
+}
+if (persistState.enabled) {
+  ['SIGTERM', 'SIGINT'].forEach(sig => process.on(sig, () => {
+    persistState.dirty = true;
+    Promise.race([persistFlush(), new Promise(r => setTimeout(r, 8000))])
+      .finally(() => process.exit(0));
+  }));
+}
+
+function save() { try { fs.writeFileSync(DATA, JSON.stringify(db)); } catch (e) {}
+  if (persistState.enabled && persistState.ready) { persistState.dirty = true; schedulePersist(); } }
 seedSampleVideos();
 save();
 function shuffleArr(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
@@ -5250,7 +5421,10 @@ function publicStats() {
     site: { name: (db.settings && db.settings.siteName) || '飞聊', status: 'ok',
       maintenance: !!(db.settings && db.settings.maintenance),
       url: 'https://lh8.cc.cd', adminUrl: 'https://admin.lh8.cc.cd',
-      serverTime: new Date(now).toISOString(), uptimeSec: Math.floor(process.uptime()) },
+      serverTime: new Date(now).toISOString(), uptimeSec: Math.floor(process.uptime()),
+      persist: { enabled: persistState.enabled, provider: persistState.provider,
+        ready: persistState.ready, rev: persistState.rev,
+        lastSync: persistState.lastSync || null, error: persistState.lastError || '' } },
     appVersion: APP_VERSION,
     counts: { online, users: accounts.length,
       todayRegister: accounts.filter(a => a.created >= t0).length,
@@ -5435,7 +5609,7 @@ async function tgInit(attempt) {
 }
 setTimeout(() => tgInit(0), 1500);
 
-http.createServer((req, res) => {
+const server = http.createServer((req, res) => {
   res._req = req;
   const _wh = res.writeHead.bind(res);
   res.writeHead = (code, headers) => _wh(code, Object.assign({
@@ -6562,4 +6736,7 @@ presence[nick] = hbNow; db.users[nick] = { nick, avatar: acc.avatar || '', lastS
     save(); json(res, 200, { ok: true, settings: adminSettings() });
   });
   res.writeHead(404); res.end('not found');
-}).listen(PORT, () => console.log('飞聊 running on port ' + PORT));
+});
+// 先拉远程数据再开门（最多等 8 秒，拉不到也先开，后台继续重试合并）
+Promise.race([persistInit(), new Promise(r => setTimeout(r, 8000))])
+  .finally(() => server.listen(PORT, () => console.log('飞聊 running on port ' + PORT)));
