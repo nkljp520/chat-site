@@ -502,7 +502,27 @@ function verifyCaptcha(d) { if (!captchaOn()) return true;
   const key = crypto.createHash('sha256').update(token).digest('hex');
   const exp = sliderTokens[key]; delete sliderTokens[key];
   return !!exp && Date.now() <= exp; }
-function pushSignal(to, ev) { if (!signals[to]) signals[to] = []; signals[to].push(ev); if (signals[to].length > 100) signals[to].splice(0, signals[to].length - 100); }
+function pushSignal(to, ev) { if (!signals[to]) signals[to] = []; signals[to].push(ev); if (signals[to].length > 100) signals[to].splice(0, signals[to].length - 100);
+  broadcast('signal', { from: ev.from }, c => c.nick === to); }
+// ===== SSE 实时推送 =====
+const sseClients = new Set();
+function broadcast(event, data, filter) {
+  const payload = 'event: ' + event + '\ndata: ' + JSON.stringify(data || {}) + '\n\n';
+  for (const c of [...sseClients]) {
+    if (filter && !filter(c)) continue;
+    try { c.res.write(payload); } catch (e) { sseClients.delete(c); }
+  }
+}
+function roomVisibleTo(roomId, c) {
+  if (String(roomId).startsWith('ft_')) return roomId === 'ft_' + c.username;
+  const r = db.rooms.find(x => x.id === roomId);
+  if (r && r.type === 'dm') return (r.members || []).includes(c.nick);
+  return true;
+}
+function broadcastMsg(msg) {
+  broadcast('msg', { room: msg.room, type: msg.type, nick: msg.nick, id: msg.id, fileName: msg.fileName || '' },
+    c => roomVisibleTo(msg.room, c));
+}
 
 const HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>飞聊</title>
@@ -1889,7 +1909,7 @@ document.getElementById('authAgree').style.display=m==='register'?'flex':'none';
 syncAuthCodeRow()}
 function setUser(u){username=u.username;nick=u.nick;avatar=u.avatar||'';myEmail=u.email||'';myPhone=u.phone||'';
 localStorage.setItem('nick',nick);localStorage.setItem('avatar',avatar);
-closeModal('authBox');stopQrLogin();renderMe();renderHeaderSub();load();reportLocation();maybeConfirmQrLogin()}
+closeModal('authBox');stopQrLogin();renderMe();renderHeaderSub();load();startEvents();reportLocation();maybeConfirmQrLogin()}
 async function submitAuth(){if(authTab==='register'&&!document.getElementById('agreeCheck').checked)return alert('请先阅读并同意《服务条款》和《隐私政策》');
 const u=document.getElementById('authUser').value.trim().toLowerCase();
 const pw=document.getElementById('authPass').value;
@@ -1967,7 +1987,7 @@ const hint=document.getElementById('authHint');
 if(hint)hint.textContent='登录已过期，请重新登录';
 openModal('authBox');renderHeaderSub();startQrLogin(true)}}
 async function logout(){if(!await wxConfirm('退出登录？'))return;
-try{await fetch('/api/logout',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'})}catch(e){}
+stopEvents();try{await fetch('/api/logout',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'})}catch(e){}
 token='';nick='';username='';localStorage.removeItem('feiliaoToken');openModal('authBox');startQrLogin(true)}
 document.getElementById('authPass').addEventListener('keydown',e=>{if(e.key==='Enter')submitAuth()});
 '😀 😂 👍 ❤️ 🎉 😎 🤔 👏'.split(' ').forEach(e=>{const s=document.createElement('span');s.textContent=e;
@@ -2107,6 +2127,36 @@ try{closeVideoFeed()}catch(e){}
 const hint=document.getElementById('authHint');
 if(hint)hint.textContent='登录已过期，请重新登录';
 openModal('authBox');renderHeaderSub();startQrLogin(true);handling401=false}
+let evtSrc=null,evtRetry=0,evtTimer=null,loadTimer=null;
+function scheduleLoad(){clearTimeout(loadTimer);loadTimer=setTimeout(()=>{if(!document.hidden)load()},120)}
+function startEvents(){if(!token||evtSrc)return;
+try{evtSrc=new EventSource('/api/events?token='+encodeURIComponent(token))}catch(e){return}
+evtSrc.addEventListener('hello',()=>{evtRetry=0;scheduleLoad()});
+evtSrc.addEventListener('msg',scheduleLoad);
+evtSrc.addEventListener('state',scheduleLoad);
+evtSrc.addEventListener('signal',scheduleLoad);
+evtSrc.onerror=()=>{if(evtSrc&&evtSrc.readyState===2){evtSrc=null;
+if(token){evtRetry=Math.min(evtRetry+1,6);clearTimeout(evtTimer);
+evtTimer=setTimeout(startEvents,Math.min(30000,1000*Math.pow(2,evtRetry)))}}}};
+function stopEvents(){clearTimeout(evtTimer);if(evtSrc){try{evtSrc.close()}catch(e){}evtSrc=null}}
+function showProgress(pct,label){let bar=document.getElementById('upBar');
+if(!bar){bar=document.createElement('div');bar.id='upBar';
+bar.style.cssText='position:fixed;left:16px;right:16px;bottom:86px;z-index:999;background:rgba(0,0,0,.78);color:#fff;border-radius:12px;padding:10px 14px;font-size:13px;display:none';
+bar.innerHTML='<div id="upLabel" style="margin-bottom:6px"></div><div style="height:6px;background:rgba(255,255,255,.25);border-radius:3px;overflow:hidden"><div id="upFill" style="height:100%;width:0;background:#07c160;border-radius:3px;transition:width .15s"></div></div>';
+document.body.appendChild(bar)}
+if(pct===null){bar.style.display='none';return}
+bar.style.display='block';
+document.getElementById('upLabel').textContent=(label||'上传中')+' '+Math.round(pct)+'%';
+document.getElementById('upFill').style.width=pct+'%'}
+function postWithProgress(url,obj,label){return new Promise(resolve=>{
+const xhr=new XMLHttpRequest();xhr.open('POST',url);
+xhr.setRequestHeader('Content-Type','application/json');
+xhr.setRequestHeader('Authorization','Bearer '+token);
+xhr.upload.onprogress=e=>{if(e.lengthComputable)showProgress(e.loaded/e.total*100,label)};
+xhr.onload=()=>{showProgress(null);let d={};try{d=JSON.parse(xhr.responseText)}catch(e){}
+if(xhr.status===401)handle401();else if(xhr.status>=400)alert(d.error||'发送失败');resolve(d)};
+xhr.onerror=()=>{showProgress(null);alert('网络不好，发送失败');resolve({})};
+showProgress(0,label);xhr.send(JSON.stringify(obj))})}
 async function load(){if(!nick||!token)return;
 try{const r=await fetch('/api/state?room='+encodeURIComponent(room),{headers:{Authorization:'Bearer '+token}});
 if(r.status===401){handle401();return}
@@ -2114,7 +2164,7 @@ if(r.status===503){loadAuthConfig();return}
 const d=await r.json();
 rooms=d.rooms||rooms;conversations=d.conversations||[];contacts=d.contacts||[];onlineList=d.online||[];announcement=d.announcement||'';
 const a=document.getElementById('announce');a.style.display=announcement?'block':'none';a.textContent='📢 '+announcement;
-if(view==='chat'){markRead(room);
+if(view==='chat'||window._chatOpened){markRead(room);
 const cur=rooms.find(x=>x.id===room);
 document.getElementById('headerTitle').textContent=cur?roomTitle(cur):'大厅';
 const sig=room+':'+d.messages.map(m=>m.id+':'+m.type+':'+(m.claimedBy||[]).length).join(',');
@@ -2155,11 +2205,11 @@ document.getElementById('imgFile').addEventListener('change',async e=>{const f=e
 let data=await compressImage(f,1280,0.82);
 if(data.length>2.8*1024*1024)data=await compressImage(f,800,0.7);
 if(data.length>2.8*1024*1024)return alert('图片太大了，换一张小点的');
-await post('/api/send',{nick,avatar,room,type:'image',media:data});load();});
+await postWithProgress('/api/send',{nick,avatar,room,type:'image',media:data},'图片上传中');load();});
 document.getElementById('vidFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
 if(f.size>8*1024*1024)return alert('视频不能超过 8MB，选个短一点的');
 const data=await fileToDataUrl(f);
-await post('/api/send',{nick,avatar,room,type:'video',media:data});load();});
+await postWithProgress('/api/send',{nick,avatar,room,type:'video',media:data},'视频上传中');load();});
 // 语音消息
 let recorder=null,recChunks=[],recStart=0;
 async function toggleRecord(){const btn=document.getElementById('voiceBtn'),hint=document.getElementById('recHint');
@@ -2261,7 +2311,7 @@ if(on)document.getElementById('searchInp').focus();else{document.getElementById(
 document.getElementById('anyFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
 if(f.size>5*1024*1024)return alert('文件不能超过 5MB');
 const data=await fileToDataUrl(f);
-await post('/api/send',{nick,avatar,room,type:'file',media:data,fileName:f.name});load();});
+await postWithProgress('/api/send',{nick,avatar,room,type:'file',media:data,fileName:f.name},'文件上传中 '+f.name);load();});
 async function sendSticker(){closeModal('moreBox');
 const list=['😀','😂','🥰','😎','🤔','👍','❤️','🎉','🐼','🔥'];
 const pick=await wxPrompt('选个大表情发送：\\n'+list.map((e,i)=>(i+1)+'. '+e).join('  '),'1');
@@ -3546,7 +3596,9 @@ function makeToken(username, req, device) {
   save(); return t; }
 function sessionId(t) { return crypto.createHash('sha256').update(t).digest('hex').slice(0, 16); }
 function authUser(req) { const h = req.headers.authorization || '';
-  const t = h.startsWith('Bearer ') ? h.slice(7) : '';
+  let t = h.startsWith('Bearer ') ? h.slice(7) : '';
+  if (!t && req.url && req.url.includes('token=')) {
+    try { t = new URL(req.url, 'http://x').searchParams.get('token') || ''; } catch (e) {} }
   if (!t || isRevoked(t)) return null;
   let sess = db.sessions[t];
   if (sess && Date.now() - (sess.ts || 0) > SESSION_TTL) { delete db.sessions[t]; save(); sess = null; }
@@ -3665,7 +3717,8 @@ function finishOAuthLogin(res, provider, profile, app, req) {
   const fail = msg => oauthPage(res, cfg.label + '登录失败', msg);
   const email = String(profile.email || '').trim().toLowerCase();
   let acc = Object.values(db.accounts).find(a =>
-    String(a[cfg.idField] || '') === String(profile.id) || (email && a.email === email));
+    profile.id && String(a[cfg.idField] || '') === String(profile.id))
+    || (email ? Object.values(db.accounts).find(a => a.email === email) : null);
   if (acc && acc.banned) return fail('账号已被封禁');
   if (!acc && db.settings.register === false) return fail('注册已关闭，请联系管理员');
   if (!acc) {
@@ -4149,6 +4202,20 @@ http.createServer((req, res) => {
     res.writeHead(200, { ...baseHeaders, 'Content-Length': buf.length });
     return res.end(buf);
   }
+  if (url === '/api/events') { const acc = requireAuth(req, res); if (!acc) return;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform', 'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no' });
+    res.write('retry: 3000\n\n');
+    res.write('event: hello\ndata: {"ok":true}\n\n');
+    const client = { res, username: acc.username, nick: acc.nick };
+    sseClients.add(client);
+    presence[acc.nick] = Date.now();
+    const hb = setInterval(() => { try { res.write(': ping\n\n'); presence[acc.nick] = Date.now(); }
+      catch (e) { clearInterval(hb); sseClients.delete(client); } }, 25000);
+    const cleanup = () => { clearInterval(hb); sseClients.delete(client); };
+    req.on('close', cleanup); res.on('close', cleanup); res.on('error', cleanup);
+    return; }
   if (url === '/api/state') { const acc = requireAuth(req, res); if (!acc) return;
     const room = u.searchParams.get('room') || 'hall';
     ensureHall();
@@ -4194,7 +4261,7 @@ presence[nick] = hbNow; db.users[nick] = { nick, avatar: acc.avatar || '', lastS
     if (exist) return json(res, 200, { ok: true, room: exist });
     if (db.rooms.length >= 50) return json(res, 400, { error: '群聊数量已达上限' });
     const room = { id: 'r' + Date.now().toString(36) + Math.floor(Math.random() * 999), name, ts: Date.now() };
-    db.rooms.push(room); save();
+    db.rooms.push(room); save(); broadcast('state', { kind: 'room' });
     json(res, 200, { ok: true, room });
   }); }
   if (url === '/api/send' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return;
@@ -4223,7 +4290,7 @@ presence[nick] = hbNow; db.users[nick] = { nick, avatar: acc.avatar || '', lastS
       msg.note = String(d.note || '恭喜发财').slice(0, 40); msg.claimedBy = []; msg.text = msg.note;
     } else {
       const media = String(d.media || '');
-      const m = media.match(/^data:([\\w/+.-]+);base64,(.+)$/s);
+      const m = media.match(/^data:([\w/+.-]+);base64,(.+)$/s);
       if (!m) return json(res, 400, { error: '媒体格式不对' });
       if (media.length > MEDIA_LIMIT[type]) return json(res, 413, { error: '文件太大了' });
       const mediaId = 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1e6);
@@ -4233,13 +4300,15 @@ presence[nick] = hbNow; db.users[nick] = { nick, avatar: acc.avatar || '', lastS
     }
     db.messages.push(msg);
     if (db.messages.length > 2000) { const drop = db.messages.splice(0, db.messages.length - 2000); drop.forEach(x => { if (x.mediaId) delete db.media[x.mediaId]; }); }
-    save();
+    save(); broadcastMsg(msg);
     json(res, 200, { ok: true, id: msg.id });
   }); }
   if (url === '/api/delete' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return; return body(req, d => {
     const target = db.messages.find(m => m.id === d.id && m.nick === acc.nick);
     if (target && target.mediaId) delete db.media[target.mediaId];
-    db.messages = db.messages.filter(m => m !== target); save(); json(res, 200, { ok: true });
+    db.messages = db.messages.filter(m => m !== target); save();
+    if (target) broadcast('msg', { room: target.room, type: 'delete', id: target.id }, c => roomVisibleTo(target.room, c));
+    json(res, 200, { ok: true });
   }); }
   if (url === '/api/call' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return; return body(req, d => {
     const from = acc.nick, to = String(d.to || '').trim().slice(0, 20);
@@ -4252,7 +4321,7 @@ presence[nick] = hbNow; db.users[nick] = { nick, avatar: acc.avatar || '', lastS
     if (!m) return json(res, 404, { error: '消息不存在' });
     if (Date.now() - m.ts > 2 * 60 * 1000) return json(res, 400, { error: '超过2分钟，不能撤回了' });
     if (m.mediaId) delete db.media[m.mediaId];
-    m.type = 'recalled'; m.text = ''; m.mediaId = ''; m.quote = null; save();
+    m.type = 'recalled'; m.text = ''; m.mediaId = ''; m.quote = null; save(); broadcastMsg(m);
     json(res, 200, { ok: true });
   }); }
   if (url === '/api/redpacket' && req.method === 'POST') { const acc = requireAuth(req, res); if (!acc) return; return body(req, d => {
@@ -4293,7 +4362,7 @@ presence[nick] = hbNow; db.users[nick] = { nick, avatar: acc.avatar || '', lastS
     }
     const text = String(d.text || '').trim().slice(0, 500);
     let mediaId = '';
-    if (d.media) { const m = String(d.media).match(/^data:([\\w/+.-]+);base64,(.+)$/s);
+    if (d.media) { const m = String(d.media).match(/^data:([\w/+.-]+);base64,(.+)$/s);
       if (!m || String(d.media).length > MEDIA_LIMIT.image) return json(res, 413, { error: '图片太大了' });
       mediaId = 'mo' + Date.now().toString(36) + Math.floor(Math.random() * 1e6);
       db.media[mediaId] = { mime: m[1], data: m[2] }; }
