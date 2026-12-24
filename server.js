@@ -865,6 +865,7 @@ let muted={};try{muted=JSON.parse(localStorage.getItem('muted')||'{}')}catch(e){
 let favorites=[];try{favorites=JSON.parse(localStorage.getItem('favorites')||'[]')}catch(e){}
 let readTs={};try{readTs=JSON.parse(localStorage.getItem('readTs')||'{}')}catch(e){}
 applyBg();initAuth();loadAuthConfig();
+window.addEventListener('hashchange',()=>{if(/token=[a-f0-9]+/.test(location.hash))initAuth()});
 const COLORS=['#07c160','#fa9d3b','#10aeff','#f26d6d','#9b7ede','#e0a100'];
 const color=n=>COLORS[[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%COLORS.length];
 const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
