@@ -1926,7 +1926,8 @@ async function openScan(){const box=document.getElementById('scanBox');box.style
 const msg=document.getElementById('scanMsg');msg.textContent='将二维码放入框内，即可自动扫描';
 if(!('BarcodeDetector' in window)){msg.textContent='当前浏览器不支持自动扫码，可上传二维码图片或手动粘贴链接';return}
 try{scanDetector=new BarcodeDetector({formats:['qr_code']})}catch(e){msg.textContent='当前浏览器不支持自动扫码，可上传二维码图片或手动粘贴链接';return}
-try{scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+try{scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},audio:false});
+try{const tr=scanStream.getVideoTracks()[0];const cap=tr.getCapabilities?tr.getCapabilities():{};const adv=[];if(cap.focusMode&&cap.focusMode.includes('continuous'))adv.push({focusMode:'continuous'});if(cap.zoom&&cap.zoom.max>1)adv.push({zoom:Math.min(2,cap.zoom.max)});if(adv.length)await tr.applyConstraints({advanced:adv})}catch(e){}
 const v=document.getElementById('scanVideo');v.srcObject=scanStream;await v.play();scanLoop()}
 catch(e){msg.textContent='打不开摄像头（请允许相机权限），可上传二维码图片或手动粘贴链接'}}
 async function scanLoop(){const v=document.getElementById('scanVideo');
