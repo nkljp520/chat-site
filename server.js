@@ -988,36 +988,37 @@ body.bigfont .bub{font-size:18px}body.bigfont .convname{font-size:18px}body.bigf
 
 /* 视频号 */
 #videoFeed{position:fixed;inset:0;background:#000;z-index:85;display:none;flex-direction:column}
-.vf-top{position:absolute;top:0;left:0;right:0;z-index:5;display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;color:#fff;background:linear-gradient(rgba(0,0,0,.55),transparent)}
-.vf-top b{font-size:17px;flex:1;text-align:center;margin-right:64px}
-.vf-top button{background:rgba(255,255,255,.18);color:#fff;box-shadow:none;padding:7px 14px;border-radius:16px}
+.vf-head{position:absolute;top:0;left:0;right:0;z-index:6;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;color:#fff;background:linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,.25) 70%,transparent)}
+.vf-top{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
+.vf-top b{font-size:17px;flex:1;min-width:0;text-align:center;white-space:nowrap;overflow:hidden}
+.vf-top button{background:rgba(255,255,255,.18);color:#fff;box-shadow:none;padding:7px 12px;border-radius:16px;flex:none;white-space:nowrap;font-size:14px;line-height:1.2}
 .vf-top .vf-pub{background:#07c160}
-.vf-search{position:absolute;top:calc(58px + env(safe-area-inset-top));left:16px;right:16px;z-index:5;display:flex;gap:8px;align-items:center}
-.vf-search .vf-sbox{flex:1;display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.92);border-radius:18px;padding:8px 14px}
+.vf-top .vf-ico-btn{padding:7px 10px}
+.vf-search{display:flex;gap:8px;align-items:center;margin-top:10px}
+.vf-search .vf-sbox{flex:1;min-width:0;display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.92);border-radius:18px;padding:8px 14px}
 .vf-search input{flex:1;border:0;outline:none;background:none;font-size:15px;color:#191919;min-width:0}
 .vf-search .vf-sclear{background:none;box-shadow:none;color:#888;padding:0 2px;font-size:15px}
-.vf-search .vf-sbtn{background:#07c160;color:#fff;box-shadow:none;border-radius:18px;padding:9px 18px;font-size:15px}
-.vf-search .vf-scancel{background:rgba(255,255,255,.18);color:#fff;box-shadow:none;border-radius:18px;padding:9px 14px;font-size:15px;display:none}
+.vf-search .vf-sbtn{background:#07c160;color:#fff;box-shadow:none;border-radius:18px;padding:9px 16px;font-size:15px;flex:none;white-space:nowrap}
+.vf-search .vf-scancel{background:rgba(255,255,255,.18);color:#fff;box-shadow:none;border-radius:18px;padding:9px 12px;font-size:15px;display:none;flex:none;white-space:nowrap}
 .vf-play{font-size:12.5px;color:rgba(255,255,255,.85);margin-top:5px}
 #vfList{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none}
 #vfList::-webkit-scrollbar{display:none}
 .vf-item{position:relative;height:100%;scroll-snap-align:start;scroll-snap-stop:always;display:flex;align-items:center;justify-content:center;background:#000}
 .vf-item video{width:100%;height:100%;object-fit:contain;background:#000}
 .vf-item iframe{width:100%;height:100%;border:0;background:#000}
-.vf-bili-wrap{position:absolute;inset:0;background:#000}
-.vf-cover{position:absolute;inset:0;cursor:pointer;background:linear-gradient(160deg,#fb7299,#7b4dff 60%,#1a1a2e);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff;text-align:center;padding:24px}
+.vf-bili-wrap{position:absolute;inset:0;width:100%;height:100%;background:linear-gradient(160deg,#fb7299,#7b4dff 60%,#1a1a2e);z-index:1}
+.vf-cover{position:absolute;inset:0;width:100%;height:100%;min-height:100%;z-index:2;cursor:pointer;box-sizing:border-box;background:linear-gradient(160deg,#fb7299,#7b4dff 60%,#1a1a2e);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff;text-align:center;padding:24px}
 .vf-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.85}
 .vf-cover .vf-playbtn{position:relative;z-index:2;width:76px;height:76px;border-radius:50%;background:rgba(251,114,153,.92);display:flex;align-items:center;justify-content:center;font-size:32px;padding-left:6px;box-shadow:0 6px 24px rgba(0,0,0,.45)}
 .vf-cover .vf-covertitle{position:relative;z-index:2;font-size:16px;font-weight:600;line-height:1.5;max-width:88%;text-shadow:0 2px 8px rgba(0,0,0,.6)}
 .vf-cover .vf-coverhint{position:relative;z-index:2;font-size:13px;color:rgba(255,255,255,.9);text-shadow:0 1px 6px rgba(0,0,0,.6)}
 .vf-bili-fallback{position:absolute;left:0;right:0;bottom:120px;z-index:6;text-align:center;display:none}
 .vf-bili-fallback a{display:inline-block;background:rgba(0,0,0,.72);color:#fff;padding:11px 22px;border-radius:20px;font-size:14.5px;text-decoration:none;border:1px solid rgba(255,255,255,.4)}
-.vf-top .vf-sound{background:rgba(7,193,96,.9)}
 #vfToast{position:absolute;left:50%;bottom:170px;transform:translateX(-50%);z-index:9;background:rgba(0,0,0,.78);color:#fff;padding:11px 20px;border-radius:20px;font-size:14px;display:none;white-space:nowrap}
 #vfPublish .vf-bili{background:var(--surface);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px}
 #vfPublish .vf-bili input{width:100%;border:1px solid var(--border);border-radius:8px;padding:12px;background:var(--surface2);color:var(--text);font-size:15px;outline:none}
 #vfPublish .vf-bili button{background:#fb7299;color:#fff;border-radius:8px;padding:12px;font-size:15px}
-.vf-info{position:absolute;left:0;right:76px;bottom:0;padding:16px 16px calc(22px + env(safe-area-inset-bottom));color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.65));z-index:3}
+.vf-info{position:absolute;left:0;right:76px;bottom:0;pointer-events:none;padding:16px 16px calc(22px + env(safe-area-inset-bottom));color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.65));z-index:3}
 .vf-author{display:flex;align-items:center;gap:9px;font-weight:700;font-size:16px;margin-bottom:8px}
 .vf-author .av{width:38px;height:38px;border-radius:50%;font-size:17px;border:1.5px solid #fff}
 .vf-text{font-size:15px;line-height:1.55;word-break:break-word}
@@ -1270,8 +1271,8 @@ html.desktop #authBox .card{border-color:#333}
 <button onclick="scanManual()">手动输入</button></div>
 <input type="file" id="scanFile" accept="image/*" hidden onchange="scanFromFile(this)"></div></div>
 <div id="videoFeed">
-<div class="vf-top"><button onclick="closeVideoFeed()">‹ 返回</button><b>视频号</b><span><button class="vf-sound" id="vfSoundBtn" onclick="toggleVfSound()">🔊 开声音</button><button onclick="refreshVf()">🔄 换一批</button><button class="vf-pub" onclick="openVfPublish()">＋ 发布</button></span></div>
-<div class="vf-search"><div class="vf-sbox"><span>🔍</span><input id="vfSearchInp" placeholder="搜索视频" maxlength="50" enterkeyhint="search" onkeydown="if(event.key==='Enter')searchVf()"><button class="vf-sclear" id="vfSearchClear" style="display:none" onclick="clearVfSearch()">✕</button></div><button class="vf-sbtn" onclick="searchVf()">搜索</button><button class="vf-scancel" id="vfSearchCancel" onclick="clearVfSearch()">取消</button></div>
+<div class="vf-head"><div class="vf-top"><button onclick="closeVideoFeed()">‹ 返回</button><b>视频号</b><button onclick="refreshVf()">🔄 换一批</button><button class="vf-pub" onclick="openVfPublish()">＋ 发布</button></div>
+<div class="vf-search"><div class="vf-sbox"><span>🔍</span><input id="vfSearchInp" placeholder="搜索视频" maxlength="50" enterkeyhint="search" onkeydown="if(event.key==='Enter')searchVf()"><button class="vf-sclear" id="vfSearchClear" style="display:none" onclick="clearVfSearch()">✕</button></div><button class="vf-sbtn" onclick="searchVf()">搜索</button><button class="vf-scancel" id="vfSearchCancel" onclick="clearVfSearch()">取消</button></div></div>
 <div id="vfList"></div><div id="vfToast"></div>
 <div id="vfComments"><div class="vf-c-head"><span id="vfCTitle">评论</span><button onclick="closeVfComments()">✕</button></div>
 <div id="vfCList"></div>
@@ -2007,23 +2008,21 @@ let vfToastTimer=null;
 function vfToast(msg){const t=document.getElementById('vfToast');if(!t)return;
 t.textContent=msg;t.style.display='block';clearTimeout(vfToastTimer);
 vfToastTimer=setTimeout(()=>{t.style.display='none'},2600)}
-function syncVfSoundBtn(){const b=document.getElementById('vfSoundBtn');
-if(b)b.textContent=vfSound?'🔇 静音':'🔊 开声音'}
-function toggleVfSound(){vfSound=!vfSound;
-try{localStorage.setItem('vfSound',vfSound?'1':'0')}catch(e){}
-syncVfSoundBtn();
-document.querySelectorAll('#vfList video').forEach(v=>{v.muted=!vfSound;v.volume=1});
+function unlockVfSound(){if(vfSound)return;vfSound=true;
+try{localStorage.setItem('vfSound','1')}catch(e){}
+document.querySelectorAll('#vfList video').forEach(v=>{v.muted=false;v.volume=1});
 const cur=document.querySelector('#vfList .vf-item[data-id="'+vfCurrentId+'"]');
 const vid=cur?cur.querySelector('video'):null;
-if(vfSound&&vid){vid.muted=false;vid.volume=1;vid.play().catch(()=>{})}
-if(vfSound&&cur&&cur.querySelector('iframe'))vfToast('B站视频点播放器里的喇叭取消静音 🔊');
-else vfToast(vfSound?'声音已开 🔊':'已静音 🔇')}
+if(vid&&!vid.paused){vid.muted=false;vid.volume=1;vid.play().catch(()=>{})}}
+function bindVfUnlock(){const box=document.getElementById('vfList');if(!box||box.dataset.unlock)return;
+box.dataset.unlock='1';
+['pointerdown','touchstart','wheel'].forEach(ev=>box.addEventListener(ev,unlockVfSound,{passive:true}))}
 function biliCoverHtml(v){return '<div class="vf-cover" onclick="playBili(this,\\''+esc(v.bvid)+'\\')">'
 +(v.cover?'<img src="'+esc(v.cover)+'" alt="" referrerpolicy="no-referrer" onerror="this.remove()">':'')
 +'<div class="vf-playbtn">▶</div>'
 +'<div class="vf-covertitle">'+esc(v.text||'B站视频')+'</div>'
 +'<div class="vf-coverhint">点一下播放 · B站视频</div></div>'}
-function playBili(el,bvid){const wrap=el.parentNode;if(!wrap||wrap.querySelector('iframe'))return;
+function playBili(el,bvid){unlockVfSound();const wrap=el.parentNode;if(!wrap||wrap.querySelector('iframe'))return;
 wrap.innerHTML='<iframe src="https://player.bilibili.com/player.html?bvid='+encodeURIComponent(bvid)
 +'&autoplay=1&danmaku=0&high_quality=1&as_wide=1" allowfullscreen '
 +'referrerpolicy="no-referrer-when-downgrade" allow="autoplay; fullscreen; encrypted-media; picture-in-picture"></iframe>'
@@ -2033,11 +2032,11 @@ const frame=wrap.querySelector('iframe');let loaded=false;
 frame.onload=()=>{loaded=true};
 setTimeout(()=>{if(!loaded&&wrap.isConnected){const f=wrap.querySelector('.vf-bili-fallback');
 if(f)f.style.display='block'}},8000);
-if(vfSound)vfToast('B站视频点播放器里的喇叭取消静音 🔊')}
-async function openVideoFeed(){document.getElementById('videoFeed').style.display='flex';syncVfSoundBtn();await loadVideos()}
+}
+async function openVideoFeed(){document.getElementById('videoFeed').style.display='flex';bindVfUnlock();await loadVideos()}
 function openVideoFeedWith(list){vfVideos=list;vfQuery='';vfSearchPn=1;syncVfSearchUi();
 const inp=document.getElementById('vfSearchInp');if(inp)inp.value='';
-document.getElementById('videoFeed').style.display='flex';syncVfSoundBtn();renderVfVideos(true)}
+document.getElementById('videoFeed').style.display='flex';bindVfUnlock();renderVfVideos(true)}
 function closeVideoFeed(){document.querySelectorAll('#vfList video').forEach(v=>v.pause());document.querySelectorAll('#vfList iframe').forEach(f=>f.removeAttribute('src'));
 if(vfObserver)vfObserver.disconnect();closeVfComments();closeVfPublish();
 document.getElementById('videoFeed').style.display='none'}
@@ -2067,7 +2066,7 @@ if(!vfVideos.length){box.innerHTML=vfQuery
 +'<button onclick="clearVfSearch()">回热门流</button></div>'
 :'<div class="vf-empty">🎬<br>还没有视频<br>发布第一个视频，让朋友刷到你<button onclick="openVfPublish()">发布视频</button></div>';return}
 box.innerHTML=vfVideos.map(v=>'<div class="vf-item" data-id="'+v.id+'">'
-+(v.type==='bilibili'?'<div class="vf-bili-wrap">'+biliCoverHtml(v)+'</div>':'<video src="'+esc(v.url)+'" loop playsinline preload="metadata"'+(vfSound?'':' muted')+' onclick="toggleVfPlay(this)"></video>')
++(v.type==='bilibili'?'<div class="vf-bili-wrap">'+biliCoverHtml(v)+'</div>':'<video src="'+esc(v.url)+'" loop autoplay playsinline preload="auto" onclick="toggleVfPlay(this)"></video>')
 +'<div class="vf-info"><div class="vf-author">'+avHtml(v)+'<span>'+esc(v.nick)+'</span></div>'
 +(v.text?'<div class="vf-text">'+esc(v.text)+'</div>':'')
 +(v.play?'<div class="vf-play">▶ '+(v.play>=10000?(v.play/10000).toFixed(1)+'万':v.play)+' 播放</div>':'')+'</div>'
@@ -2082,14 +2081,14 @@ function observeVfVideos(){if(vfObserver)vfObserver.disconnect();
 vfObserver=new IntersectionObserver(es=>{es.forEach(en=>{const vid=en.target.querySelector('video');
 const frame=en.target.querySelector('iframe');
 if(en.intersectionRatio>=0.6){vfCurrentId=en.target.dataset.id;
-if(vid){vid.muted=!vfSound;vid.volume=1;
+if(vid){vid.muted=false;vid.volume=1;
 vid.play().catch(()=>{vid.muted=true;vid.play().catch(()=>{})})}}
 else{if(vid)vid.pause();
 if(frame){const wrap=en.target.querySelector('.vf-bili-wrap');
 const v=vfVideos.find(x=>x.id===en.target.dataset.id);
 if(wrap&&v)wrap.innerHTML=biliCoverHtml(v)}}})},{root:document.getElementById('vfList'),threshold:[0.6]});
 document.querySelectorAll('#vfList .vf-item').forEach(el=>vfObserver.observe(el))}
-function toggleVfPlay(vid){if(vid.paused){vid.muted=!vfSound;vid.volume=1;vid.play().catch(()=>{vid.muted=true;vid.play().catch(()=>{})})}else vid.pause()}
+function toggleVfPlay(vid){unlockVfSound();if(vid.paused){vid.muted=false;vid.volume=1;vid.play().catch(()=>{vid.muted=true;vid.play().catch(()=>{})})}else vid.pause()}
 async function likeVideo(id){const d=await post('/api/videos',{action:'like',id});
 if(!d.ok)return;const v=vfVideos.find(x=>x.id===id);if(v){v.likes=d.likes;v.liked=d.liked}
 const btn=document.getElementById('vfLike-'+id);
