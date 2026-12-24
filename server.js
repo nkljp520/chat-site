@@ -11,7 +11,9 @@ const DATA = path.join(__dirname, 'data.json');
 let db = { messages: [], rooms: [{ id: 'hall', name: '大厅', ts: Date.now() }], media: {}, moments: [], videos: [], users: {}, accounts: {}, sessions: {}, announcement: '', banned: [], adminPassword: 'wang123', demoPassword: '', settings: { googleLogin: true, githubLogin: true, passwordLogin: true, phoneLogin: true, register: true, emailCode: true, captcha: true, maintenance: false, siteName: '飞聊' } };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA, 'utf8'))); } catch (e) {}
 if (!db.adminPassword || db.adminPassword === 'lp888') db.adminPassword = 'wang123';
-if (!db.rooms || !db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
+function ensureHall() { if (!Array.isArray(db.rooms)) db.rooms = [];
+  if (!db.rooms.some(r => r && r.id === 'hall')) db.rooms.unshift({ id: 'hall', name: '大厅', ts: Date.now() }); }
+ensureHall();
 if (!db.media) db.media = {};
 if (!db.moments) db.moments = [];
 if (!db.videos) db.videos = [];
@@ -1081,6 +1083,23 @@ body.bigfont .bub{font-size:18px}body.bigfont .convname{font-size:18px}body.bigf
 #authBox .auth-policy{order:16}
 #authRegionRow .wx-val{margin-left:auto;color:var(--text);font-size:16px}
 
+/* 顶栏微信式：居中标题 + 右侧搜索/加号 */
+header{padding:0}
+.hrow{display:grid;grid-template-columns:104px 1fr 104px;align-items:center;height:52px;padding:0 6px}
+#backBtn{grid-column:1;justify-self:start;font-size:16px;padding:8px 6px}
+.brand{grid-column:2;text-align:center;min-width:0}
+.brand b{font-size:17px;font-weight:600;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.hright{grid-column:3;display:flex;align-items:center;justify-content:flex-end;gap:2px}
+.hicon{display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;background:transparent;border:0;box-shadow:none;color:var(--text);cursor:pointer}
+.hicon:active{background:transparent;filter:none;opacity:.6}
+.hicon svg{width:23px;height:23px}
+#phoneBtn{font-size:19px;width:40px;height:40px;padding:0}
+#plusMenu{display:none;position:absolute;top:54px;right:8px;z-index:60;background:#4c4c4c;border-radius:8px;min-width:168px;padding:4px 0;box-shadow:0 8px 28px rgba(0,0,0,.35)}
+#plusMenu::before{content:'';position:absolute;top:-6px;right:22px;border:6px solid transparent;border-top:0;border-bottom-color:#4c4c4c}
+#plusMenu .pm-row{display:flex;align-items:center;gap:12px;padding:13px 18px;color:#fff;font-size:15px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.14)}
+#plusMenu .pm-row:last-child{border-bottom:0}
+#plusMenu .pm-row:active{background:rgba(255,255,255,.12)}
+#plusMenu .pm-ico{font-size:17px;width:22px;text-align:center}
 /* ===== 电脑端（min-width:900px 且非APP）：左栏导航+中间列表+右侧内容 ===== */
 #railAvatar{display:none}
 #desktopEmpty{display:none}
@@ -1137,15 +1156,26 @@ html.desktop #authBox .card{border-color:#333}
 
 <header><div class="hrow">
 <button class="ghost" id="backBtn" onclick="navBack()">‹ 返回</button>
-<div class="logo" id="logoBox">✈️</div>
-<div class="brand"><b id="headerTitle">飞聊</b><span class="stats" id="stats">请先登录</span></div>
+<div class="brand"><b id="headerTitle">飞聊</b></div>
+<div class="hright">
+<button class="hicon" id="searchBtn" onclick="openSearch()" title="搜索" aria-label="搜索"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20.5 20.5L16.7 16.7"/></svg></button>
+<button class="hicon" id="plusBtn" onclick="togglePlusMenu(event)" title="更多" aria-label="更多"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></button>
 <button class="ghost" id="phoneBtn" onclick="startCallPrompt()" title="打电话">📞</button>
+</div>
+</div>
+<div id="plusMenu">
+<div class="pm-row" onclick="plusAction('group')"><span class="pm-ico">💬</span>发起群聊</div>
+<div class="pm-row" onclick="plusAction('friend')"><span class="pm-ico">👤</span>添加朋友</div>
+<div class="pm-row" onclick="plusAction('scan')"><span class="pm-ico">📷</span>扫一扫</div>
+<div class="pm-row" onclick="plusAction('pay')"><span class="pm-ico">💳</span>收付款</div>
+<div class="pm-row" onclick="plusAction('ft')"><span class="pm-ico">📁</span>文件传输助手</div>
 </div></header>
 <main>
 <section class="page active" id="view-messages">
 <h2 class="pagetitle">消息</h2>
+<div class="wx-search" onclick="openSearch()"><span>⌕</span><input placeholder="搜索" readonly></div>
 <div id="announce" style="border-radius:16px;margin-bottom:12px"></div>
-<div id="convList"><div class="empty">加载中…</div></div>
+<div id="convList"><div class="conv" onclick="if(username)openChat('ft_'+username)"><div class="av" style="background:#07c160">📁</div><div class="convmain"><div class="convtop"><span class="convname">文件传输助手</span></div><div class="convlast">可发送文件到电脑和手机</div></div></div><div class="conv" onclick="openChat('hall')"><div class="av" style="background:#07c160">👥</div><div class="convmain"><div class="convtop"><span class="convname">大厅</span></div><div class="convlast">还没有消息，点进来打个招呼吧</div></div></div></div>
 </section>
 <section class="page" id="view-groups">
 <h2 class="pagetitle">群聊</h2>
@@ -1230,7 +1260,7 @@ html.desktop #authBox .card{border-color:#333}
 </section>
 <div id="desktopEmpty">选择一个会话开始聊天</div>
 </main>
-<nav id="tabbar"><div id="railAvatar" onclick="switchTab('me')"></div><button class="tab active" id="tab-messages" onclick="switchTab('messages')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 01-8 8H4l2-3a8 8 0 1115-5z"/><circle cx="8.5" cy="12" r=".7" fill="currentColor"/><circle cx="12.5" cy="12" r=".7" fill="currentColor"/><circle cx="16.5" cy="12" r=".7" fill="currentColor"/></svg></span>微信<span class="badge" id="tabBadge" style="display:none"></span></button><button class="tab" id="tab-contacts" onclick="switchTab('contacts')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>通讯录</button><button class="tab" id="tab-discover" onclick="switchTab('discover')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span>发现</button><button class="tab" id="tab-me" onclick="switchTab('me')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5c1.3-3.6 3.9-5.4 7-5.4s5.7 1.8 7 5.4"/></svg></span>我</button></nav>
+<nav id="tabbar"><div id="railAvatar" onclick="switchTab('me')"></div><button class="tab active" id="tab-messages" onclick="switchTab('messages')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 01-8 8H4l2-3a8 8 0 1115-5z"/><circle cx="8.5" cy="12" r=".7" fill="currentColor"/><circle cx="12.5" cy="12" r=".7" fill="currentColor"/><circle cx="16.5" cy="12" r=".7" fill="currentColor"/></svg></span>飞聊<span class="badge" id="tabBadge" style="display:none"></span></button><button class="tab" id="tab-contacts" onclick="switchTab('contacts')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>通讯录</button><button class="tab" id="tab-discover" onclick="switchTab('discover')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span>发现</button><button class="tab" id="tab-me" onclick="switchTab('me')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5c1.3-3.6 3.9-5.4 7-5.4s5.7 1.8 7 5.4"/></svg></span>我</button></nav>
 
 <div id="scanBox"><video id="scanVideo" playsinline muted></video>
 <div class="scan-frame"></div>
@@ -1551,7 +1581,7 @@ document.getElementById('githubBtn').style.display=(d.githubEnabled===false||d.g
 document.getElementById('authDivider').style.display=
 ((off)&&(d.githubEnabled===false||d.githubConfigured===false))?'none':'';
 if(d.siteName){document.title=d.siteName;document.getElementById('authTitle').textContent=d.siteName;
-if(view!=='chat'&&view!=='moments')document.getElementById('headerTitle').textContent=d.siteName}
+if(view==='messages')document.getElementById('headerTitle').textContent=d.siteName}
 const regOff=d.register===false;
 document.getElementById('authTabRegister').style.display=regOff?'none':'';
 if(regOff&&authTab==='register')authMode('login');
@@ -1623,17 +1653,30 @@ else{view='chat';showPage('chat');
 document.getElementById('tabbar').style.display='none';
 document.getElementById('backBtn').style.display='block'}
 document.getElementById('phoneBtn').style.display='block';
-document.getElementById('logoBox').style.display='none';
 const cur=rooms.find(x=>x.id===room);
 document.getElementById('headerTitle').textContent=cur?roomTitle(cur):'大厅';renderHeaderSub();load()}
 function backToList(){markRead(room);navStack=[];switchTab('messages');load()}
-function renderHeaderSub(){const el=document.getElementById('stats');
-el.textContent=view==='chat'?('在线 '+onlineList.length+' 人'):(nick?('你好，'+nick+' · 在线 '+onlineList.length+' 人'):'请先登录')}
+function renderHeaderSub(){const show=['messages','contacts','discover','me'].includes(view);
+['searchBtn','plusBtn'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display=show?'flex':'none'});
+if(!show)closePlusMenu()}
+function closePlusMenu(){const m=document.getElementById('plusMenu');if(m)m.style.display='none'}
+function togglePlusMenu(e){if(e)e.stopPropagation();const m=document.getElementById('plusMenu');
+m.style.display=m.style.display==='block'?'none':'block'}
+function plusAction(a){closePlusMenu();
+if(a==='group')openPage('groups','群聊','messages');
+else if(a==='friend')switchTab('contacts');
+else if(a==='scan')openScan();
+else if(a==='pay')alert('收付款即将上线（趣味红包在聊天里点「+」就能发，不涉及真钱）');
+else if(a==='ft'&&username)openChat('ft_'+username)}
+document.addEventListener('click',e=>{const m=document.getElementById('plusMenu');
+if(m&&m.style.display==='block'&&!m.contains(e.target))closePlusMenu()})
 function renderAll(){renderConvs();renderGroups();renderContacts();renderMe()}
 function renderConvs(){const box=document.getElementById('convList');if(!box)return;
 let total=0;
 const sorted=conversations.slice().sort((a,b)=>((b.room.type==='ft'?1:0)-(a.room.type==='ft'?1:0))||((pinned[b.room.id]?1:0)-(pinned[a.room.id]?1:0))||((b.last?b.last.ts:0)-(a.last?a.last.ts:0)));
-box.innerHTML=sorted.length?sorted.map(c=>{const u=muted[c.room.id]?0:unreadOf(c);total+=u;const l=c.last;
+if(username&&!sorted.some(c=>c.room.type==='ft'))sorted.unshift({room:{id:'ft_'+username,name:'文件传输助手',type:'ft'},count:0,last:null,times:[]});
+if(!sorted.some(c=>c.room.id==='hall'))sorted.splice(sorted.length&&sorted[0].room.type==='ft'?1:0,0,{room:{id:'hall',name:'大厅'},count:0,last:null,times:[]});
+box.innerHTML=sorted.map(c=>{const u=muted[c.room.id]?0:unreadOf(c);total+=u;const l=c.last;
 const isDm=c.room.type==='dm';const title=roomTitle(c.room);
 const contact=isDm?contacts.find(x=>x.nick===title):null;
 const av=c.room.type==='ft'?'<div class="av" style="background:#07c160">📁</div>':contact?avHtml(contact):'<div class="av" style="background:'+color(title)+'">👥</div>';
@@ -1641,8 +1684,7 @@ return '<div class="conv" onclick="openChat(\\''+c.room.id+'\\')" oncontextmenu=
 '<div class="convmain"><div class="convtop"><span class="convname">'+(pinned[c.room.id]?'<span class="pinmark">📌</span> ':'')+esc(title)+(muted[c.room.id]?' 🔕':'')+'</span>'+
 (l?'<span class="convtime">'+fmtTime(l.ts)+'</span>':'')+'</div>'+
 '<div class="convlast">'+esc(l?summaryOf(l):(c.room.type==='ft'?'可发送文件到电脑和手机':'还没有消息，点进来打个招呼吧'))+'</div></div>'+
-(u?'<span class="badge">'+(u>99?'99+':u)+'</span>':'')+'</div>'}).join('')
-:'<div class="empty">还没有会话<br>去「群聊」建一个群吧</div>';
+(u?'<span class="badge">'+(u>99?'99+':u)+'</span>':'')+'</div>'}).join('');
 const tb=document.getElementById('tabBadge');
 tb.style.display=total?'inline-flex':'none';tb.textContent=total>99?'99+':total}
 function convMenu(e,id){e.preventDefault();
@@ -2285,8 +2327,7 @@ document.body.classList.add('chat-open')}
 else if(name!=='chat')document.body.classList.remove('chat-open')}
 function setHeader(title,sub){document.getElementById('headerTitle').textContent=title;
 document.getElementById('backBtn').style.display=sub?'block':'none';
-document.getElementById('phoneBtn').style.display='none';
-document.getElementById('logoBox').style.display=sub?'none':'flex'}
+document.getElementById('phoneBtn').style.display='none'}
 function switchTab(t){view=t;navStack=[];showPage(t);
 ['messages','contacts','discover','me'].forEach(x=>{const tb=document.getElementById('tab-'+x);if(tb)tb.classList.toggle('active',x===t)});
 document.getElementById('tabbar').style.display='flex';
@@ -3342,6 +3383,7 @@ http.createServer((req, res) => {
   }
   if (url === '/api/state') { const acc = requireAuth(req, res); if (!acc) return;
     const room = u.searchParams.get('room') || 'hall';
+    ensureHall();
     const ftRoom = { id: 'ft_' + acc.username, name: '文件传输助手', type: 'ft', ts: 0 };
     if (room.startsWith('ft_') && room !== ftRoom.id)
       return json(res, 403, { error: '无权访问这个会话' });
@@ -3655,7 +3697,7 @@ presence[nick] = Date.now(); db.users[nick] = { nick, avatar: acc.avatar || '', 
       if (!db.demoPassword) db.demoPassword = '';
       if (db.adminPassword === 'lp888') db.adminPassword = 'wang123';
       db.sessions = {};
-      if (!db.rooms.length) db.rooms = [{ id: 'hall', name: '大厅', ts: Date.now() }];
+      ensureHall();
       if (!db.media) db.media = {}; if (!db.moments) db.moments = [];
       if (!db.videos) db.videos = []; seedSampleVideos();
       if (!db.users) db.users = {}; if (!db.settings) db.settings = {};
