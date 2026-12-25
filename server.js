@@ -5382,9 +5382,10 @@ footer a{color:#576b95;text-decoration:none}
 <p>聊天、朋友圈、视频号、音乐、游戏，一个就够了。<br>手机和电脑都能用，消息实时同步。</p>
 <div class="btns">
 <a class="btn green" href="https://lh8.cc.cd/feiliao.apk">⬇ 下载安卓版</a>
+<a class="btn white" href="https://github.com/nkljp520/chat-site/releases/latest/download/feiliao-pc.zip">⬇ 下载电脑版</a>
 <a class="btn white" href="https://lh8.cc.cd">打开网页版</a>
 </div>
-<div class="ver">安卓版 v${APP_VERSION.versionName} · 免费下载 · 电脑端即将推出</div>
+<div class="ver">安卓版 v${APP_VERSION.versionName} · 免费下载 · 电脑版免安装，解压双击 飞聊.exe</div>
 </div>
 <div class="phone">
 <div class="bar">飞聊</div>
